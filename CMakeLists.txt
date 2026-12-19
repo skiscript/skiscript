@@ -149,12 +149,11 @@ if(SKI_BUILD_FUZZERS)
       "${CMAKE_EXE_LINKER_FLAGS} -fsanitize=address,undefined")
 endif()
 
-# The JIT backend emits x86-64 machine code unconditionally.  Default it on
-# for 64-bit x86 Linux and Windows; other targets keep it opt-in.  An explicit
-# -DSKI_ENABLE_JIT=ON on another 64-bit x86 target is still allowed.
+# The JIT backend emits x86-64 on x86 and A64 on AArch64.  Default it on
+# for 64-bit x86 Linux and Windows; other targets keep it opt-in.
 set(SKI_JIT_SUPPORTED OFF)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND
-   CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|x64)$")
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|x64|aarch64|arm64|ARM64)$")
   set(SKI_JIT_SUPPORTED ON)
 endif()
 if(SKI_JIT_SUPPORTED AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32))
@@ -166,7 +165,7 @@ option(SKI_ENABLE_JIT "Enable the experimental asmjit-backed JIT"
        ${SKI_JIT_DEFAULT})
 if(SKI_ENABLE_JIT AND NOT SKI_JIT_SUPPORTED)
   message(FATAL_ERROR
-    "SKI_ENABLE_JIT requires a 64-bit x86 target; "
+    "SKI_ENABLE_JIT requires a 64-bit x86 or AArch64 target; "
     "got ${CMAKE_SYSTEM_PROCESSOR} (${CMAKE_SYSTEM_NAME})")
 endif()
 
