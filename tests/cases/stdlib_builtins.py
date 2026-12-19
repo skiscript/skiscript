@@ -3084,10 +3084,10 @@ def run_cases():
           stdout_all=["= hi", "= bye", "= bye"])
     check("typed variable initializer mismatch",
           'let x: int = "bad";\n',
-          stderr="variable x expects int, got string")
+          stderr="type error: expected int, got string")
     check("typed variable reassignment mismatch",
           'let x: int = 1;\nx = "bad";\n',
-          stderr="variable x expects int, got string")
+          stderr="type error: expected int, got string")
     check("typed variable number accepts int and float",
           "let x: number = 1;\nx\nx = 2.5;\nx\n",
           stdout_all=["= 1", "= 2.5", "= 2.5"])
@@ -3111,7 +3111,7 @@ def run_cases():
           stdout_all=["0", "1"])
     check("typed parameter reassignment",
           'func f(x: int) { x = "bad"; }\nf(1)\n',
-          stderr="variable x expects int, got string")
+          stderr="type error: expected int, got string")
     check("typed variable defaults",
           "let s: string;\n"
           "let i: int;\n"
@@ -3224,7 +3224,7 @@ def run_cases():
           stdout="= 7")
     check("typed struct variable mismatch",
           "struct Point { x: int; }\nlet p: Point = 1;\n",
-          stderr="variable p expects Point, got int")
+          stderr="type error: expected Point, got int")
     check("struct copy-on-write",
           "struct Point { x: int; }\n"
           "let p = Point { x: 1 };\n"
