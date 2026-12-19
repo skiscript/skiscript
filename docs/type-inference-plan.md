@@ -156,7 +156,9 @@ subject 收窄。
 
 **8.3.3 union 上的成员 / 下标 / 方法 / 可选链。**
 
-- `x.f`、`x[i]`、`x.m`、`x?.f`：`x` 为 `A | B` 或 `A?` 时得到 `any`
+- **已实现下标分发**：`x: list[int] | dict[int, string]; x[0]` 得到
+  `int | string`；任一成员无法下标时保持 `any`。
+- 仍缺：`x.f`、`x.m`、`x?.f` 在 `x` 为 `A | B` 或 `A?` 时得到 `any`
   （`field_type`、`method_value_type`、`iterable_element` 均无 union
   分支；`?.` 对 `any` 再取可空仍是 `any`）。
 - 可空是最常见的形式：`x: A?; x.f` 目前是 `any`，`x != null` 之后

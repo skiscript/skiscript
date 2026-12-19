@@ -1080,6 +1080,12 @@ bool Checker::check_call(struct ast *expr, const TypeNode *expected, Env &env,
         };
         const TypeNode *base_value = resolve_generic(base);
         const TypeNode *exponent_value = resolve_generic(exponent);
+        /* `any` is the explicit escape hatch: do not reject it.  A type
+         * variable constrained to `any` still has to prove `number`. */
+        if (base->kind == TYPE_ANY || exponent->kind == TYPE_ANY) {
+            result = type_any();
+            return true;
+        }
         /* Narrow to wide: integer operands with a non-negative literal
          * exponent stay int; a float operand forces float; anything
          * else (including a possibly negative exponent) is number. */

@@ -222,45 +222,58 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
             const TypeNode *base =
                 unwrap_ref_type(infer(expr->l, env));
             infer(expr->r, env);
-            if (base->kind == TYPE_PAIR ||
-                base->kind == TYPE_TUPLE) {
-                const struct ast *index_node = expr->r;
-                if (index_node && index_node->nodetype == 'V') {
-                    const struct value_t *value =
-                        ((const struct val *)index_node)->val;
-                    if (value && value->type == T_int) {
-                        long long index =
-                            ((const struct int_value_t *)value)->value;
-                        if (index >= 0 &&
-                            static_cast<std::size_t>(index) <
-                                base->args.size())
-                            return base->args[(std::size_t)index];
-                        return type_any();
+            auto index_type =
+                [&](const TypeNode *type) -> const TypeNode * {
+                if (!type)
+                    return type_any();
+                if (type->kind == TYPE_PAIR ||
+                    type->kind == TYPE_TUPLE) {
+                    const struct ast *index_node = expr->r;
+                    if (index_node && index_node->nodetype == 'V') {
+                        const struct value_t *value =
+                            ((const struct val *)index_node)->val;
+                        if (value && value->type == T_int) {
+                            long long index =
+                                ((const struct int_value_t *)value)->value;
+                            if (index >= 0 &&
+                                static_cast<std::size_t>(index) <
+                                    type->args.size())
+                                return type->args[(std::size_t)index];
+                            return type_any();
+                        }
+                    }
+                    const TypeNode *joined = type_element(type, 0);
+                    for (std::size_t i = 1; i < type->args.size(); ++i)
+                        joined = join_types(joined, type->args[i]);
+                    return joined;
+                }
+                if (type->kind == TYPE_LIST ||
+                    type->kind == TYPE_DEQUE)
+                    return type->args.empty() ? type_any()
+                                              : type->args[0];
+                if (type->kind == TYPE_DICT)
+                    return type->args.size() < 2 ? type_any()
+                                                 : type->args[1];
+                if (type->kind == TYPE_STRING)
+                    return type_builtin(TYPE_CHAR);
+                if (type->kind == TYPE_BYTES)
+                    return type_builtin(TYPE_BYTE);
+                if (type->kind == TYPE_NAMED ||
+                    type->kind == TYPE_VAR) {
+                    if (const TypeNode *method =
+                            method_value_type(type, "at")) {
+                        if (type_is_function_signature(method) &&
+                            type_function_param_count(method) >= 1)
+                            return type_function_result(method);
                     }
                 }
-                const TypeNode *joined = type_element(base, 0);
-                for (std::size_t i = 1; i < base->args.size(); ++i)
-                    joined = join_types(joined, base->args[i]);
-                return joined;
-            }
-            if (base->kind == TYPE_LIST || base->kind == TYPE_DEQUE)
-                return base->args.empty() ? type_any() : base->args[0];
-            if (base->kind == TYPE_DICT)
-                return base->args.size() < 2 ? type_any()
-                                             : base->args[1];
-            if (base->kind == TYPE_STRING)
-                return type_builtin(TYPE_CHAR);
-            if (base->kind == TYPE_BYTES)
-                return type_builtin(TYPE_BYTE);
-            if (base->kind == TYPE_NAMED || base->kind == TYPE_VAR) {
-                if (const TypeNode *method = method_value_type(base, "at")) {
-                    if (type_is_function_signature(method) &&
-                        type_function_param_count(method) >= 1)
-                        return type_function_result(method);
-                }
+                return type_any();
+            };
+            const TypeNode *indexed = map_union(base, index_type);
+            if (base->kind == TYPE_NAMED &&
+                (!indexed || indexed->kind == TYPE_ANY)) {
                 structtype_lookup_result lookup;
-                if (base->kind == TYPE_NAMED &&
-                    lookup_type_node(base, lookup) && !lookup.protocol &&
+                if (lookup_type_node(base, lookup) && !lookup.protocol &&
                     (lookup.structure || lookup.enumeration)) {
                     std::string message =
                         std::string("type ") + type_display(base) +
@@ -269,7 +282,7 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
                                  message.c_str());
                 }
             }
-            return type_any();
+            return indexed ? indexed : type_any();
         }
         case NODE_REF_TARGET: {
             const TypeNode *base = infer(expr->l, env);

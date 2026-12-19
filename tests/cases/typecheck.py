@@ -1259,6 +1259,38 @@ def run_cases():
           "}\n",
           stderr="type error: expected number, got string")
 
+    check("pow rejects a nullable union member",
+          "func f(x: int?) {\n"
+          "  let y = x ** 2;\n"
+          "}\n",
+          stderr="type error: expected number, got null")
+
+    check("pow distributes over two union operands",
+          "func f(x: int | float, y: int | float): number {\n"
+          "  return x ** y;\n"
+          "}\n")
+
+    check("pow accepts any operands",
+          "func f(x: any) {\n"
+          "  let y = x ** 2;\n"
+          "}\n")
+
+    check("pow accepts a union member with a user overload",
+          "struct V { v: int; }\n"
+          "impl V {\n"
+          "  func op_pow(self, e: int): V { return V { v: 0 }; }\n"
+          "}\n"
+          "func f(x: V | int, e: int) {\n"
+          "  let y = x ** e;\n"
+          "}\n")
+
+    check("index distributes over a union",
+          "func f(x: list[int] | dict[int, string]) {\n"
+          "  let y = x[0];\n"
+          "  let z: list[int] = y;\n"
+          "}\n",
+          stderr="type error: expected list[int], got union[int, string]")
+
     check("binary operator distributes over a union",
           "func takes_string(v: string) {}\n"
           "func f(x: int | string) {\n"
