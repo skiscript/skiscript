@@ -1974,13 +1974,17 @@ struct value_t *eval(struct ast *a) {
                 break;
             }
             bool matched = false;
+            struct type_constraint runtime_resolved;
+            const struct type_constraint *effective =
+                ski::typecheck::resolve_runtime_constraint(node->type,
+                                                           runtime_resolved);
             const ski::typecheck::TypeNode *type =
-                ski::typecheck::type_from_constraint(node->type);
+                ski::typecheck::type_from_constraint(effective);
             if (type && (type->kind == TYPE_UNION ||
                          type->kind == TYPE_INTERSECTION))
                 matched = runtime_is_match(type, value);
             else
-                matched = type_constraint_matches(node->type, value, true);
+                matched = type_constraint_matches(effective, value, true);
             freeval(value);
             ret = newboolval(matched);
             break;

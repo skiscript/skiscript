@@ -468,12 +468,16 @@ const TypeNode *resolve_type_node(const TypeNode *node);
 const TypeNode *resolve_type_node_uncached(const TypeNode *node) {
     if (!node)
         return node;
-    if (node->kind == TYPE_VAR) {
+    if (node->kind == TYPE_VAR ||
+        (node->kind == TYPE_NAMED && !node->name.empty())) {
         std::shared_ptr<const struct type_constraint> bound =
             type_env_lookup(node->name.c_str());
-        if (!bound)
+        if (bound) {
+            const TypeNode *resolved = type_from_constraint(bound.get());
+            return node->nullable ? type_nullable(resolved) : resolved;
+        }
+        if (node->kind == TYPE_VAR)
             return node;
-        return type_from_constraint(bound.get());
     }
     std::vector<const TypeNode *> args;
     args.reserve(node->args.size());
@@ -691,6 +695,26 @@ const TypeNode *parse_constraint_text(const std::string &text,
 
 enum class ConstraintMatch { Ok, Unknown, Mismatch };
 
+/* Runtime `is`/type-constant matching: resolve the constraint's type
+ * variables through the active environment first. */
+const struct type_constraint *resolve_runtime_constraint_impl(
+    const struct type_constraint *type, struct type_constraint &storage) {
+    if (!type || type_env_depth() == 0)
+        return type;
+    const TypeNode *node = type_from_constraint(type);
+    if (!node)
+        return type;
+    const TypeNode *resolved = resolve_type_node(node);
+    if (resolved == node)
+        return type;
+    struct type_constraint *built = type_constraint_from_node(resolved);
+    if (!built)
+        return type;
+    storage = *built;
+    free_type_constraint(built);
+    return &storage;
+}
+
 ConstraintMatch constraint_match(const TypeNode *actual,
                                  const TypeNode *declared) {
     if (!actual || !declared)
@@ -802,6 +826,38 @@ bool type_arg_satisfies_constraint(const struct type_constraint *arg,
                                    const char *source, std::string &error) {
     return detail::check_type_arg_satisfies_constraint(
         arg, constraint_text, type_vars, source, error);
+}
+
+const struct type_constraint *resolve_runtime_constraint(
+    const struct type_constraint *type, struct type_constraint &storage) {
+    return detail::resolve_runtime_constraint_impl(type, storage);
+}
+
+std::shared_ptr<const struct type_constraint> resolve_runtime_type_arg(
+    const std::shared_ptr<const struct type_constraint> &arg) {
+    if (!arg)
+        return arg;
+    struct type_constraint storage{};
+    const struct type_constraint *resolved =
+        resolve_runtime_constraint(arg.get(), storage);
+    if (!resolved || resolved == arg.get())
+        return arg;
+    return std::make_shared<const struct type_constraint>(*resolved);
+}
+
+std::vector<std::shared_ptr<const struct type_constraint>>
+resolve_runtime_type_args(
+    const std::vector<std::shared_ptr<const struct type_constraint>> &args) {
+    std::vector<std::shared_ptr<const struct type_constraint>> out;
+    out.reserve(args.size());
+    bool changed = false;
+    for (const std::shared_ptr<const struct type_constraint> &arg : args) {
+        std::shared_ptr<const struct type_constraint> resolved =
+            resolve_runtime_type_arg(arg);
+        changed = changed || resolved != arg;
+        out.push_back(std::move(resolved));
+    }
+    return changed ? out : args;
 }
 
 namespace {

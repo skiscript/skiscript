@@ -7,6 +7,7 @@
 #include "refvalue.h"
 #include "scopestack.h"
 #include "structtype.h"
+#include "typecheck_types.h"
 #include "valuetype.h"
 
 #include <cstring>
@@ -1080,6 +1081,8 @@ struct value_t *eval_struct_lit(struct struct_lit_node *lit) {
             lit->type_args ? lit->type_args : lit->inferred_type_args;
         if (instance_args)
             generic_args = instance_args_from(instance_args);
+        generic_args =
+            ski::typecheck::resolve_runtime_type_args(generic_args);
         value_t *built = build_enum_value(
             qualified.enumeration->source.c_str(),
             qualified.enumeration->name.c_str(),
@@ -1095,6 +1098,7 @@ struct value_t *eval_struct_lit(struct struct_lit_node *lit) {
         lit->type_args ? lit->type_args : lit->inferred_type_args;
     if (instance_args)
         generic_args = instance_args_from(instance_args);
+    generic_args = ski::typecheck::resolve_runtime_type_args(generic_args);
     value_t *built =
         build_struct_from_entries(def, entries, lit->is_ref, generic_args);
     if (built && !generic_args.empty()) {
@@ -1399,5 +1403,17 @@ struct value_t *eval_enum_lit(struct enum_lit_node *lit) {
         entry.spread = false;
         entries.push_back(std::move(entry));
     }
-    return build_enum_from_entries(def, variant_index, entries);
+    std::vector<std::shared_ptr<const struct type_constraint>> generic_args;
+    struct generic_type_arg *instance_args =
+        lit->type_args ? lit->type_args : lit->inferred_type_args;
+    if (instance_args)
+        generic_args = instance_args_from(instance_args);
+    generic_args = ski::typecheck::resolve_runtime_type_args(generic_args);
+    value_t *built = build_enum_from_entries(def, variant_index, entries,
+                                             generic_args);
+    if (built && !generic_args.empty() && built->type == T_enum) {
+        ((struct enum_value_t *)built)->instance =
+            structtype_intern_instance(def, std::move(generic_args));
+    }
+    return built;
 }

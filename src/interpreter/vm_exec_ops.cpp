@@ -1,5 +1,7 @@
 #include "vm_executor.h"
 
+#include "typecheck_types.h"
+
 namespace ski {
 namespace vm_exec {
 
@@ -473,20 +475,23 @@ Executor::OpResult Executor::run_type_decl_op(Op op, const Instr &ins) {
                     fields[i - 1] =
                         std::make_pair(desc.fields[i - 1], value);
                 }
+                std::vector<std::shared_ptr<const struct type_constraint>>
+                    type_args =
+                        ski::typecheck::resolve_runtime_type_args(desc.type_args);
                 value_t *result =
                     op == Op::NewStruct
                         ? build_struct_value(desc.source.c_str(),
                                              desc.name.c_str(),
                                              fields, desc.spread,
-                                             desc.is_ref, desc.type_args)
+                                             desc.is_ref, type_args)
                         : build_enum_value(desc.source.c_str(),
                                            desc.name.c_str(),
                                            desc.variant.c_str(),
                                            fields, desc.spread,
-                                           desc.type_args);
+                                           type_args);
                 if (!result)
                     return OpResult::Abort;
-                attach_type_instance(result, desc.type_args);
+                attach_type_instance(result, type_args);
                 push(result);
                 return OpResult::Continue;
             }
@@ -695,7 +700,12 @@ Executor::OpResult Executor::run_switch_op(Op op, const Instr &ins) {
                     freeval(value);
                     return OpResult::Abort;
                 }
-                bool matched = type_constraint_matches(c->type, value, true);
+                struct type_constraint runtime_resolved;
+                const type_constraint *effective =
+                    ski::typecheck::resolve_runtime_constraint(c->type,
+                                                               runtime_resolved);
+                bool matched =
+                    type_constraint_matches(effective, value, true);
                 freeval(value);
                 push(newboolval(matched));
                 return OpResult::Continue;

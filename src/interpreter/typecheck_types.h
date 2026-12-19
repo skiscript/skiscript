@@ -3,6 +3,7 @@
 
 #include "static_type.h"
 
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -230,6 +231,20 @@ const TypeNode *instantiate_type(const TypeNode *type,
                                  const TypeBindings &bindings);
 
 } // namespace detail
+
+/* Resolve type variables of a runtime type constant against the active type
+ * environment (`x is T`).  Returns the original pointer when nothing changed,
+ * otherwise fills `storage` with the resolved constraint and returns it. */
+const struct type_constraint *resolve_runtime_constraint(
+    const struct type_constraint *type, struct type_constraint &storage);
+
+/* Resolve one construction type argument (and a list of them) through the
+ * active type environment before an instance is built or attached. */
+std::shared_ptr<const struct type_constraint> resolve_runtime_type_arg(
+    const std::shared_ptr<const struct type_constraint> &arg);
+std::vector<std::shared_ptr<const struct type_constraint>>
+resolve_runtime_type_args(
+    const std::vector<std::shared_ptr<const struct type_constraint>> &args);
 
 /*
  * Conservative runtime check that a bound type argument satisfies a declared

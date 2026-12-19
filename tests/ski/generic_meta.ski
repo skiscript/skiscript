@@ -160,4 +160,45 @@ ts_test("partial instance keeps known args", func() {
   ts_eq(std.meta.type_args(full), ["int", "string"]);
 });
 
+struct MetaEnvBox[T = any] { value: T; }
+enum MetaEnvOption[T = any] { None; Some { value: T; } }
+
+func meta_is_type[T any](x: any) { return x is T; }
+func meta_is_nullable[T any](x: any) { return x is T?; }
+func meta_make_is[T any]() { return func(x: any) { return x is T; }; }
+func meta_env_box[U any](o: U) { return MetaEnvBox[U] { value: o }; }
+func meta_env_box_list[U any](o: U) {
+  return MetaEnvBox[list[U]] { value: [o] };
+}
+func meta_env_option[U any](o: U) {
+  return MetaEnvOption[U].Some { value: o };
+}
+
+ts_test("runtime is resolves type variables", func() {
+  ts_eq(meta_is_type[string]("s"), true);
+  ts_eq(meta_is_type[string](1), false);
+  ts_eq(meta_is_type[int](1), true);
+  ts_eq(meta_is_type[list[int]]([1, 2]), true);
+  ts_eq(meta_is_nullable[string](null), true);
+  ts_eq(meta_is_nullable[string]("s"), true);
+  ts_eq(meta_is_nullable[string](1), false);
+  let is_str = meta_make_is[string]();
+  ts_eq(is_str("s"), true);
+  ts_eq(is_str(1), false);
+});
+
+ts_test("literal construction resolves caller type env", func() {
+  let box = meta_env_box[string]("s");
+  ts_eq(std.meta.type_args(box), ["string"]);
+  ts_eq(box is MetaEnvBox[string], true);
+  ts_eq(box is MetaEnvBox[int], false);
+  let nested = meta_env_box_list[int](1);
+  ts_eq(std.meta.type_args(nested), ["list[int]"]);
+  ts_eq(nested is MetaEnvBox[list[int]], true);
+  let option = meta_env_option[string]("s");
+  ts_eq(std.meta.type_args(option), ["string"]);
+  ts_eq(option is MetaEnvOption[string], true);
+  ts_eq(option is MetaEnvOption[int], false);
+});
+
 ts_finish();

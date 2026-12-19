@@ -132,6 +132,13 @@ VM / AST / JIT 下都被 `Hashable` 约束拒绝，`forward[string]` / `forward[
 （`MetaPair { first: 1, second: y }` 在泛型函数内得到 `[int, any]`，完全已知时
 仍是 `[int, string]`）。
 
+**运行时解析**：`is T` / `T?` 与字面量构造的类型实参在运行时先经当前帧
+`TypeEnv` 解析（`resolve_runtime_constraint` / `resolve_runtime_type_args`；
+`TYPE_VAR` 与文本解析产生的同名 `TYPE_NAMED` 都按绑定解析，并保留可空性），
+再用于匹配或附加 `type_instance`；VM、AST、JIT 共用同一实现。验收见
+`tests/ski/generic_meta.ski`（泛型函数与闭包内的 `is T`、`Box[U]` /
+`list[U]` / 枚举构造在调用帧中的实参解析）。
+
 ### G5：传输完整性
 
 - 函数代码：`ret_type`、`generic_constraints` 随 Proto 传输；

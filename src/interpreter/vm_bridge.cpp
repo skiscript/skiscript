@@ -15,6 +15,7 @@
 #include "scopestack.h"
 #include "structtype.h"
 #include "symbol.h"
+#include "typecheck_types.h"
 #include "valuetype.h"
 #include "platform.h"
 #include "runtime_context.h"
@@ -914,10 +915,12 @@ value_t *ski_vm_build_enum(const ski::bc::ConstructDesc &desc,
         entries.emplace_back(desc.fields[i], fields[i]);
         fields[i] = nullptr;
     }
+    std::vector<std::shared_ptr<const struct type_constraint>> type_args =
+        ski::typecheck::resolve_runtime_type_args(desc.type_args);
     value_t *built = build_enum_value(desc.source.c_str(), desc.name.c_str(),
                             desc.variant.c_str(), entries, desc.spread,
-                            desc.type_args);
-    attach_type_instance(built, desc.type_args);
+                            type_args);
+    attach_type_instance(built, type_args);
     return built;
 }
 
@@ -936,9 +939,11 @@ value_t *ski_vm_build_struct(const ski::bc::ConstructDesc &desc,
         yyerror("JIT struct service is not installed");
         return nullptr;
     }
+    std::vector<std::shared_ptr<const struct type_constraint>> type_args =
+        ski::typecheck::resolve_runtime_type_args(desc.type_args);
     value_t *built = fn(desc.source.c_str(), desc.name.c_str(), entries,
-                        desc.spread, desc.is_ref, desc.type_args);
-    attach_type_instance(built, desc.type_args);
+                        desc.spread, desc.is_ref, type_args);
+    attach_type_instance(built, type_args);
     return built;
 }
 
