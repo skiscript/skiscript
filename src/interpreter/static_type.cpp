@@ -508,8 +508,23 @@ const TypeNode *type_any() {
 }
 
 const TypeNode *type_builtin(enum type_constraint_kind kind, bool nullable) {
-    return intern_type(kind, std::string(), std::string(), nullable,
-                       std::vector<const TypeNode *>());
+    /*
+     * Builtin leaf types repeat constantly while checking; memoize per thread
+     * so the intern key (string building plus pool lock) is paid only once
+     * per kind.  Interned nodes are process-wide and immutable.
+     */
+    constexpr std::size_t kSlots = 512;
+    static thread_local const TypeNode *cache[kSlots] = {};
+    const std::size_t index =
+        static_cast<std::size_t>(kind) * 2 + (nullable ? 1 : 0);
+    if (index < kSlots && cache[index])
+        return cache[index];
+    const TypeNode *node =
+        intern_type(kind, std::string(), std::string(), nullable,
+                    std::vector<const TypeNode *>());
+    if (index < kSlots)
+        cache[index] = node;
+    return node;
 }
 
 const TypeNode *type_named(const char *source, const char *name,
