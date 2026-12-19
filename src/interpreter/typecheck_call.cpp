@@ -79,6 +79,7 @@ bool Checker::check_direct_argument(struct ast *expr, const TypeNode *expected,
         infer(expr, env);
         return true;
     }
+    refine_generator_send(expr, expected);
     if (needs_static_check(expected))
         return check_coerced_expr(expr, expected, env, true);
 

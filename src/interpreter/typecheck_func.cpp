@@ -1,5 +1,6 @@
 #include "typecheck_checker.h"
 
+#include "ast_analysis.h"
 #include "compiler_analysis.h"
 #include "typecheck_param_infer.h"
 
@@ -14,6 +15,99 @@ namespace {
 
 /* Scopes the generic constraints visible while checking a function body.
  * Type variables resolve member access through the innermost scope. */
+/* Names bound exactly once from a yield result and never written.  Extra
+ * declarations (shadowing lets, loop bindings, nested parameters, pattern
+ * bindings) disqualify a name, keeping the send-type refinement sound. */
+void collect_stable_yield_vars(const struct ast *root,
+                               std::unordered_set<std::string> &out) {
+    std::unordered_map<std::string, int> declarations;
+    std::unordered_map<std::string, int> writes;
+    std::unordered_set<std::string> from_yield;
+    ski::ast_analysis::walk_ast(
+        root, [&](const struct ast *node) {
+            if (!node)
+                return ski::ast_analysis::AstWalkAction::Continue;
+            switch (node->nodetype) {
+                case 'D': {
+                    const struct symdef *def = (const struct symdef *)node;
+                    const char *name = def->name;
+                    if (name && *name) {
+                        ++declarations[name];
+                        if (def->v && def->v->nodetype == 'w')
+                            from_yield.insert(name);
+                    }
+                    break;
+                }
+                case 'F': {
+                    const struct forinloop *loop =
+                        (const struct forinloop *)node;
+                    if (loop->name && *loop->name)
+                        ++declarations[loop->name];
+                    if (loop->value_name && *loop->value_name)
+                        ++declarations[loop->value_name];
+                    break;
+                }
+                case 'Z': {
+                    const struct funcdef *fn = (const struct funcdef *)node;
+                    for (struct symlist *item = fn->sl; item;
+                         item = item->next) {
+                        if (item->sym && item->sym->name)
+                            ++declarations[item->sym->name];
+                    }
+                    break;
+                }
+                case NODE_PATTERN_BINDING:
+                case NODE_PATTERN_REST: {
+                    const struct pattern_node *pattern =
+                        (const struct pattern_node *)node;
+                    if (pattern->name && *pattern->name)
+                        ++declarations[pattern->name];
+                    break;
+                }
+                case '=': {
+                    const struct ast *target =
+                        ((const struct symasgn *)node)->target;
+                    if (target && target->nodetype == 'N') {
+                        const char *name =
+                            ((const struct symref *)target)->name;
+                        if (name && *name)
+                            ++writes[name];
+                    }
+                    break;
+                }
+                case 'a': {
+                    const struct ast *target =
+                        ((const struct compound_asgn *)node)->target;
+                    if (target && target->nodetype == 'N') {
+                        const char *name =
+                            ((const struct symref *)target)->name;
+                        if (name && *name)
+                            ++writes[name];
+                    }
+                    break;
+                }
+                case 'U': {
+                    const struct ast *target =
+                        ((const struct incdec_node *)node)->target;
+                    if (target && target->nodetype == 'N') {
+                        const char *name =
+                            ((const struct symref *)target)->name;
+                        if (name && *name)
+                            ++writes[name];
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
+            return ski::ast_analysis::AstWalkAction::Continue;
+        });
+    for (const std::string &name : from_yield) {
+        if (declarations[name] == 1 && writes[name] == 0)
+            out.insert(name);
+    }
+}
+
 struct GenericVarScopeGuard {
     std::vector<std::unordered_map<std::string, GenericConstraintMeta>>
         &scopes;
@@ -267,6 +361,9 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
         generator_yield_expected.push_back(declared_yield
                                                ? declared_yield
                                                : NULL);
+        std::unordered_set<std::string> stable_yield_vars;
+        collect_stable_yield_vars(def->ast, stable_yield_vars);
+        generator_yield_vars.push_back(std::move(stable_yield_vars));
     }
     std::unordered_map<std::string, GenericConstraintMeta> generic_vars;
     if (def->generic_params && def->name) {
@@ -335,6 +432,7 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
         yield_types.pop_back();
         generator_send_types.pop_back();
         generator_yield_expected.pop_back();
+        generator_yield_vars.pop_back();
         generator_elements[def] = element;
         generator_sends[def] = send;
         std::string key = generator_identity(def);

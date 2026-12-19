@@ -60,6 +60,10 @@ struct Checker : public BuiltinContext {
     std::vector<std::vector<const TypeNode *>> yield_types;
     std::vector<const TypeNode *> generator_send_types;
     std::vector<const TypeNode *> generator_yield_expected;
+    /* Names bound from a yield result, per generator being checked.  Only
+     * names that are declared once and never reassigned are tracked, so a
+     * use site can safely refine the generator's send type. */
+    std::vector<std::unordered_set<std::string>> generator_yield_vars;
     std::unordered_map<const struct funcdef *, const TypeNode *>
         generator_elements;
     std::unordered_map<const struct funcdef *, const TypeNode *>
@@ -86,6 +90,11 @@ struct Checker : public BuiltinContext {
 
     bool check_condition(struct ast *cond, Env &env,
                          NarrowFacts &positive, NarrowFacts &negative);
+
+    /* Refine the send type of the generator being checked when a stable
+     * variable bound from a yield result is used at a typed position. */
+    void refine_generator_send(const struct ast *expr,
+                               const TypeNode *expected);
 
     bool warn_or_error(const TypeNode *actual, const TypeNode *expected,
                        int line, int column, bool explicit_cast,

@@ -2136,6 +2136,15 @@ def run_cases():
           "std.generator.next(echo(), 1);\n",
           stderr="type error: expected string, got int")
 
+    check("generator send type from an unannotated binding",
+          "func takes_string(v: string) {}\n"
+          "func g() {\n"
+          "  let x = yield 1;\n"
+          "  takes_string(x);\n"
+          "}\n"
+          "let gen: generator[int, int] = g();\n",
+          stderr="type error: expected generator[int, int], got generator[int, string]")
+
     check("generator declared yield and send",
           "import std;\n"
           "func typed(): generator[int, string] {\n"

@@ -60,6 +60,11 @@ bool ast_is_declaration(const struct ast *node) {
         case NODE_ENUM_DECL:
         case NODE_INCLUDE:
             return true;
+        case 'L':
+            /* A struct with inline methods is bundled with its synthetic
+             * impl; the sequence is still a pure declaration. */
+            return (!node->l || ast_is_declaration(node->l)) &&
+                   (!node->r || ast_is_declaration(node->r));
         default:
             return false;
     }

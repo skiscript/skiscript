@@ -172,6 +172,19 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
 `any`。期望：成功类型与 handler 结果的最小 union（或按上下文期望
 收窄）。
 
+**8.3.6 generator 的 send 类型。** **已实现**：`let x = yield ...;`
+中若 `x` 只声明一次且从不重新赋值，`x` 在具体期望类型的位置被使用
+（调用参数、带注解的存储）时会细化 generator 的 send 类型；多个使用
+冲突时放弃细化、保持 `any`。yield 的元素类型仍由全部 yield 值 join。
+
+### 8.8 检查模式下的声明注册
+
+- 带内联方法的 `struct` 会与自动生成的 `impl` 组成一个语句序列；
+  `ast_is_declaration` 现在把“全部成员都是声明”的 `'L'` 也视为声明，
+  check-only 模式不再跳过它；
+- 因此 lint / LSP 里内联方法定义的类型和方法可见，
+  `has_user_operator_method` 对 `op_*` 的行为与 `impl` 一致。
+
 ### 8.4 控制流收窄
 
 - **已实现**：`x != null` / `x == null` 收窄（true/false 分支互补）；
@@ -224,4 +237,5 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
 6. 内层赋值改为 join（已实现）；分支合并仍待做；
 7. 模式绑定代入 subject 的泛型实参（已实现）；
 8. 标量存储检查与 return 对齐；
-9. 其余局部项：递归 lambda、空容器、`on error`、默认参数、switch。
+9. 其余局部项：递归 lambda、空容器、`on error` 结果类型
+   （默认参数、switch、generator send 已实现）。

@@ -316,6 +316,16 @@ def run_cases():
         mutual_recursion.stderr
     )
 
+    inline_operator = run_lint(
+        "struct V {\n"
+        "  v: int;\n"
+        "  func op_pow(self, e: int): int { return 1; }\n"
+        "}\n"
+        "func f(v: V) { let y = v ** 2; }\n",
+        "--typecheck=strict",
+    )
+    assert inline_operator.returncode == 0, inline_operator.stderr
+
     forward_let = run_lint(
         "func takes_string(v: string) {}\n"
         "func caller() { takes_string(g); }\n"

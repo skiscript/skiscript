@@ -333,6 +333,25 @@ bool Checker::check_coerced_expr(struct ast *expr, const TypeNode *expected,
                            false, false, true, true);
 }
 
+void Checker::refine_generator_send(const struct ast *expr,
+                                    const TypeNode *expected) {
+    if (!expected || expected->kind == TYPE_ANY || !expr ||
+        expr->nodetype != 'N' || generator_send_types.empty() ||
+        generator_yield_vars.empty() ||
+        generator_yield_vars.back().empty())
+        return;
+    const char *name = ((const struct symref *)expr)->name;
+    if (!name || generator_yield_vars.back().count(name) == 0)
+        return;
+    /* Conflicting uses abandon the refinement instead of rejecting the
+     * program: runtime dispatch remains the final guard. */
+    const TypeNode *send = generator_send_types.back();
+    if (type_is_any(send))
+        generator_send_types.back() = expected;
+    else if (match_type(send, expected) == MatchResult::Mismatch)
+        generator_send_types.back() = type_any();
+}
+
 bool Checker::check_expr_impl(struct ast *expr, const TypeNode *expected, Env &env, bool explicit_cast, bool force_element, bool no_implicit_ref, bool allow_construct, bool allow_implicit_ref, bool ref_unwrap, const TypeNode *known_actual){
     if (!expr)
         return true;
@@ -359,6 +378,7 @@ bool Checker::check_expr_impl(struct ast *expr, const TypeNode *expected, Env &e
     }
     if (expr->nodetype == 'o')
         warn_launch_on_error(expr);
+    refine_generator_send(expr, expected);
     if (expr->nodetype == 'w' && expected &&
         expected->kind != TYPE_ANY &&
         !generator_send_types.empty()) {
