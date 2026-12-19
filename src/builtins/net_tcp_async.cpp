@@ -9,6 +9,7 @@
 #include "runtime_state.h"
 
 #include <cstring>
+#include <limits>
 
 namespace ski {
 namespace net_internal {

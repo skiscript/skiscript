@@ -247,6 +247,36 @@ if(NOT SKI_LIBUV_TARGET)
   message(FATAL_ERROR "libuv not found; install libuv development files")
 endif()
 
+# UV_TCP_REUSEPORT was added in libuv 1.49.  Probe the headers we actually
+# build against instead of assuming an OS: when the flag is missing the
+# server code degrades to the dispatch strategy (thread/process pool
+# request distribution).
+include(CheckCXXSourceCompiles)
+if(TARGET PkgConfig::LIBUV)
+  set(_SKI_UV_INCLUDE_DIRS ${LIBUV_INCLUDE_DIRS})
+else()
+  set(_SKI_UV_INCLUDE_DIRS ${LIBUV_INCLUDE_DIR})
+endif()
+set(CMAKE_REQUIRED_INCLUDES ${_SKI_UV_INCLUDE_DIRS})
+check_cxx_source_compiles("
+  #include <uv.h>
+  int main() {
+    unsigned int flags = 0;
+    flags |= UV_TCP_REUSEPORT;
+    return (int)flags;
+  }
+" SKI_UV_HAS_REUSE_PORT)
+unset(CMAKE_REQUIRED_INCLUDES)
+unset(_SKI_UV_INCLUDE_DIRS)
+if(SKI_UV_HAS_REUSE_PORT)
+  add_compile_definitions(SKI_HAS_REUSE_PORT=1)
+  message(STATUS "libuv UV_TCP_REUSEPORT: available")
+else()
+  add_compile_definitions(SKI_HAS_REUSE_PORT=0)
+  message(STATUS
+    "libuv UV_TCP_REUSEPORT: unavailable; servers use the dispatch strategy")
+endif()
+
 if(PKG_CONFIG_FOUND)
   pkg_check_modules(PCRE2 QUIET IMPORTED_TARGET libpcre2-8)
 endif()
