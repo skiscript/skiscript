@@ -112,6 +112,15 @@ void scan_param_constraints(
     std::unordered_map<std::string, int> iterable_uses;
     std::unordered_map<std::string, int> pow_base_uses;
     std::unordered_map<std::string, int> pow_exponent_uses;
+    std::unordered_map<std::string, int> index_uses;
+    std::unordered_map<std::string, int> mutable_index_uses;
+    std::unordered_map<std::string, int> bitand_uses;
+    std::unordered_map<std::string, int> bitor_uses;
+    std::unordered_map<std::string, int> bitxor_uses;
+    std::unordered_map<std::string, int> shl_uses;
+    std::unordered_map<std::string, int> shr_uses;
+    std::unordered_map<std::string, int> ushr_uses;
+    std::unordered_set<const struct ast *> write_targets;
     ski::ast_analysis::walk_ast(
         def->ast,
         [&](const struct ast *node) {
@@ -150,6 +159,49 @@ void scan_param_constraints(
                 if (const char *name = symref_name(pow_args[1]);
                     name && params.count(name))
                     ++pow_exponent_uses[name];
+            } else if (node->nodetype == 'G') {
+                const struct index_node *index =
+                    (const struct index_node *)node;
+                if (index->generic_candidate ||
+                    index->generic_function_value ||
+                    write_targets.count(node))
+                    return ski::ast_analysis::AstWalkAction::Continue;
+                if (const char *name = symref_name(index->l);
+                    name && params.count(name))
+                    ++index_uses[name];
+            } else if (node->nodetype == '=' ||
+                       node->nodetype == 'a') {
+                const struct ast *target =
+                    node->nodetype == '='
+                        ? ((const struct symasgn *)node)->target
+                        : ((const struct compound_asgn *)node)->target;
+                if (!target || target->nodetype != 'G')
+                    return ski::ast_analysis::AstWalkAction::Continue;
+                const struct index_node *index =
+                    (const struct index_node *)target;
+                if (index->generic_candidate ||
+                    index->generic_function_value)
+                    return ski::ast_analysis::AstWalkAction::Continue;
+                if (const char *name = symref_name(index->l);
+                    name && params.count(name)) {
+                    ++mutable_index_uses[name];
+                    write_targets.insert(target);
+                }
+            } else if (node->nodetype == '&' || node->nodetype == '|' ||
+                       node->nodetype == '^' || node->nodetype == 's' ||
+                       node->nodetype == 'r' ||
+                       node->nodetype == NODE_BINARY_USHR) {
+                const char *name = symref_name(node->l);
+                if (!name || !params.count(name))
+                    return ski::ast_analysis::AstWalkAction::Continue;
+                switch (node->nodetype) {
+                    case '&': ++bitand_uses[name]; break;
+                    case '|': ++bitor_uses[name]; break;
+                    case '^': ++bitxor_uses[name]; break;
+                    case 's': ++shl_uses[name]; break;
+                    case 'r': ++shr_uses[name]; break;
+                    default: ++ushr_uses[name]; break;
+                }
             }
             return ski::ast_analysis::AstWalkAction::Continue;
         });
@@ -171,28 +223,32 @@ void scan_param_constraints(
         structtype_lookup_result lookup;
         return lookup_named_type(type, lookup) && lookup.protocol;
     };
-    for (const auto &entry : iterable_uses) {
-        if (uses[entry.first] != entry.second)
-            continue;
-        record(entry.first, type_named_generic(
-                                "std.traits", "Iterable", {type_any()}));
-    }
-    const bool pow_visible = protocol_visible("std.ops", "Pow");
-    const bool rpow_visible = protocol_visible("std.ops", "ReversePow");
-    for (const auto &entry : pow_base_uses) {
-        if (!pow_visible || uses[entry.first] != entry.second)
-            continue;
-        record(entry.first,
-               type_named_generic("std.ops", "Pow",
-                                  {type_any(), type_any()}));
-    }
-    for (const auto &entry : pow_exponent_uses) {
-        if (!rpow_visible || uses[entry.first] != entry.second)
-            continue;
-        record(entry.first,
-               type_named_generic("std.ops", "ReversePow",
-                                  {type_any(), type_any()}));
-    }
+    /* A tracked use only contributes when it explains every use of the
+     * parameter and the protocol exists in this program. */
+    auto finish = [&](const std::unordered_map<std::string, int> &tracked,
+                      const char *source, const char *protocol,
+                      std::size_t arg_count) {
+        if (!protocol_visible(source, protocol))
+            return;
+        const std::vector<const TypeNode *> args(arg_count, type_any());
+        for (const auto &entry : tracked) {
+            if (uses[entry.first] != entry.second)
+                continue;
+            record(entry.first,
+                   type_named_generic(source, protocol, args));
+        }
+    };
+    finish(iterable_uses, "std.traits", "Iterable", 1);
+    finish(pow_base_uses, "std.ops", "Pow", 2);
+    finish(pow_exponent_uses, "std.ops", "ReversePow", 2);
+    finish(index_uses, "std.ops", "Indexable", 2);
+    finish(mutable_index_uses, "std.ops", "MutableIndexable", 3);
+    finish(bitand_uses, "std.ops", "BitAnd", 2);
+    finish(bitor_uses, "std.ops", "BitOr", 2);
+    finish(bitxor_uses, "std.ops", "BitXor", 2);
+    finish(shl_uses, "std.ops", "Shl", 2);
+    finish(shr_uses, "std.ops", "Shr", 2);
+    finish(ushr_uses, "std.ops", "Ushr", 2);
 }
 
 } // namespace

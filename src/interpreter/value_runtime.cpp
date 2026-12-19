@@ -505,6 +505,11 @@ struct value_t *apply_binary_value(int op, struct value_t *l,
     }
 
     if (op == '&' || op == '|' || op == '^') {
+        const char *method = op == '&'
+                                 ? "op_bitand"
+                                 : (op == '|' ? "op_bitor" : "op_bitxor");
+        if (receiver_defines_method(l, method))
+            return invoke_struct_method_args(l, method, {dupval(r)});
         /* Set operators: enums joined by `|` form a set, `&` intersects. */
         if (op == '|' && l->type == T_enum && r->type == T_enum) {
             const struct enum_value_t *left_enum =
@@ -582,6 +587,11 @@ struct value_t *apply_binary_value(int op, struct value_t *l,
     }
 
     if (op == 's' || op == 'r' || op == 'z') {
+        const char *method = op == 's'
+                                 ? "op_shl"
+                                 : (op == 'r' ? "op_shr" : "op_ushr");
+        if (receiver_defines_method(l, method))
+            return invoke_struct_method_args(l, method, {dupval(r)});
         long long x = 0, y = 0;
         bool left_byte = l->type == T_byte;
         if (!int_or_byte_value(l, x) || !int_or_byte_value(r, y)) {

@@ -1185,6 +1185,43 @@ def run_cases():
           "std.console.write_line(str(f(V { v: 3 }).v));\n",
           stdout_all=["9"])
 
+    check("lambda parameter infers Indexable from a read",
+          "import std.ops;\n"
+          "let f = x -> x[0];\n"
+          "std.console.write_line(str(f([7, 8])));\n"
+          "std.console.write_line(str(f({0: 1})));\n",
+          stdout_all=["7", "1"])
+
+    check("lambda Indexable inference rejects a non-indexable",
+          "import std.ops;\n"
+          "let f = x -> x[0];\n"
+          "f(1);\n",
+          stderr="type error: expected Indexable[any, any], got int")
+
+    check("lambda parameter infers MutableIndexable from a write",
+          "import std.ops;\n"
+          "let h = x -> { x[0] = 10; return x; };\n"
+          "std.console.write_line(str(h([1])[0]));\n",
+          stdout_all=["10"])
+
+    check("lambda parameter infers BitAnd from a bitwise use",
+          "import std.ops;\n"
+          "let f = x -> x & 1;\n"
+          "std.console.write_line(str(f(6)));\n",
+          stdout_all=["0"])
+
+    check("bitwise protocol inference rejects a non conforming value",
+          "import std.ops;\n"
+          "let f = x -> x & 1;\n"
+          "f(\"a\");\n",
+          stderr="type error: expected BitAnd[any, any], got string")
+
+    check("lambda parameter infers Shl from a shift",
+          "import std.ops;\n"
+          "let g = x -> x << 1;\n"
+          "std.console.write_line(str(g(3)));\n",
+          stdout_all=["6"])
+
     check("nested function type syntax",
           "import std;\n"
           "struct S { f: ((int) -> int) -> int; }\n"

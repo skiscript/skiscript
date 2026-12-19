@@ -49,33 +49,42 @@ void bind_builtin_protocol_params(
     const TypeNode *second = type_any();
     const std::string &name = protocol->name;
     if (name == "Indexable" || name == "MutableIndexable") {
+        const TypeNode *key = type_any();
+        const TypeNode *value = type_any();
         switch (actual->kind) {
             case TYPE_LIST:
             case TYPE_DEQUE:
             case TYPE_HEAP:
-                first = type_builtin(TYPE_INT);
-                second =
-                    actual->args.empty() ? type_any() : actual->args[0];
+                key = type_builtin(TYPE_INT);
+                value = actual->args.empty() ? type_any() : actual->args[0];
                 break;
             case TYPE_DICT:
-                first =
-                    actual->args.empty() ? type_any() : actual->args[0];
-                second = actual->args.size() > 1 ? actual->args[1]
-                                                : type_any();
+                key = actual->args.empty() ? type_any() : actual->args[0];
+                value = actual->args.size() > 1 ? actual->args[1]
+                                               : type_any();
                 break;
             case TYPE_STRING:
-                first = type_builtin(TYPE_INT);
-                second = type_builtin(TYPE_CHAR);
+                key = type_builtin(TYPE_INT);
+                value = type_builtin(TYPE_CHAR);
                 break;
             case TYPE_BYTES:
-                first = type_builtin(TYPE_INT);
-                second = type_builtin(TYPE_BYTE);
+                key = type_builtin(TYPE_INT);
+                value = type_builtin(TYPE_BYTE);
                 break;
             default:
                 break;
         }
-    } else if (actual->kind == TYPE_STRING ||
-               actual->kind == TYPE_CHAR) {
+        if (name == "MutableIndexable") {
+            bind_protocol_param(bindings, protocol, 0, actual);
+            bind_protocol_param(bindings, protocol, 1, key);
+            bind_protocol_param(bindings, protocol, 2, value);
+        } else {
+            bind_protocol_param(bindings, protocol, 0, key);
+            bind_protocol_param(bindings, protocol, 1, value);
+        }
+        return;
+    }
+    if (actual->kind == TYPE_STRING || actual->kind == TYPE_CHAR) {
         first = actual;
         second = actual;
     } else {

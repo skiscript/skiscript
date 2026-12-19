@@ -67,6 +67,20 @@ const TypeNode *Checker::rewrite_scalar_left_operator(
     return rewrite_operator_call_in_place(expr, env, method);
 }
 
+const TypeNode *Checker::protocol_with_method(const TypeNode *type,
+                                              const char *method) {
+    if (!type || type->kind != TYPE_NAMED || !method)
+        return nullptr;
+    structtype_lookup_result lookup;
+    if (!lookup_named_type(type, lookup) || !lookup.protocol)
+        return nullptr;
+    for (const method_sig &sig : lookup.protocol->methods) {
+        if (sig.name == method)
+            return type;
+    }
+    return nullptr;
+}
+
 bool Checker::argument_accepts(const TypeNode *actual,
                                const TypeNode *expected) {
     if (!expected || expected->kind == TYPE_ANY)

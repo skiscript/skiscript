@@ -988,18 +988,6 @@ bool Checker::check_call(struct ast *expr, const TypeNode *expected, Env &env,
          * user type (method dispatch at runtime), so never rewrite it into a
          * method call.  Validate the other operand against the protocol's
          * parameter and take the protocol's result parameter instead. */
-        auto protocol_with_method = [](const TypeNode *type,
-                                       const char *method) -> const TypeNode * {
-            if (!type || type->kind != TYPE_NAMED)
-                return nullptr;
-            structtype_lookup_result lookup;
-            if (!lookup_named_type(type, lookup) || !lookup.protocol)
-                return nullptr;
-            for (const method_sig &sig : lookup.protocol->methods) {
-                if (sig.name == method) return type;
-            }
-            return nullptr;
-        };
         const TypeNode *base_protocol =
             protocol_with_method(base, "op_pow");
         const TypeNode *exponent_protocol =

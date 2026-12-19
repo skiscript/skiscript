@@ -109,6 +109,11 @@ struct Checker : public BuiltinContext {
                     bool explicit_cast = false, bool force_element = false,
                     bool no_implicit_ref = false) override;
 
+    /* Protocol type that declares `method`, or null.  Used by operator
+     * checks to avoid rewriting protocol-typed operands into calls. */
+    const TypeNode *protocol_with_method(const TypeNode *type,
+                                         const char *method);
+
     /* Rewrites a container-literal element to `element.*` when the expected
      * element type is a concrete value and the element is a strong ref.
      * Returns true when the element was rewritten.  When `actual_out` is
