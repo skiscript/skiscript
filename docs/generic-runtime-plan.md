@@ -1,6 +1,6 @@
 # 泛型运行时信息改进计划
 
-记录泛型系统“统一保留运行时类型信息”的方向与分阶段工作。状态：**进行中**（G1 已完成）。
+记录泛型系统“统一保留运行时类型信息”的方向与分阶段工作。状态：**进行中**（G1、G2 已完成；G3 部分完成）。
 相关文档：[`generic-reification-plan.md`](generic-reification-plan.md)、
 [`type-inference-plan.md`](type-inference-plan.md)。
 
@@ -42,7 +42,7 @@ Proto（跨线程）           完整类型文本、类型变量名、泛型参�
 部分未知的字面量          任一实参未知即整体擦除
 非 struct 目标的 ref      ref(list[int]) 句柄没有泛型类型表示
 默认类型实参              运行时不可见
-泛型约束                  已保存，但绑定 T 时不做运行时校验
+泛型约束（部分）          运行时只拒绝确定不满足的实例化，其余保持擦除
 JIT raw async helper      不读调用描述符（有意保留）
 ```
 
@@ -109,6 +109,15 @@ dup / 相等性 / JIT 两后端同步；`std.meta.type_args` 可读取。线程�
 - 自引用约束（`T: Add[int, T]`）通过当前帧的 `TypeEnv` 解析；
 - 失败给出明确错误，而不是静默擦除；
 - 验收：`f[string]` 在运行时被约束拒绝（若静态检查未能前置）。
+
+**部分完成**：绑定（接收者实例、显式实参、函数值实参）时，约束文本经
+`type_text_parser` 解析为 interned `TypeNode`（按文本 + 变量集缓存），并用
+`resolve_type_node` 在已推入的帧里解析类型变量（自引用约束 `T: Add[int, T]`
+可直接解析）；匹配复用运行时的 `match_type`，只拒绝**确定**不满足的实例化，
+`Unknown` 一律放行。绑定时还会先把形如 `need_hash[U]` 的类型变量实参在外层
+环境中解析。验收见 `tests/ski/generic_meta.ski`（`forward[list]` 在 VM / AST /
+JIT 下都被 `Hashable` 约束拒绝，`forward[string]` / `forward[int]` 通过）。
+尚未完成：约束的完整运行时结构表示，以及非确定场景的进一步收敛。
 
 ### G4：部分实例
 

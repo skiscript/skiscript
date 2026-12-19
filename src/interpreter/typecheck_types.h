@@ -218,6 +218,19 @@ const TypeNode *instantiate_type(const TypeNode *type,
                                  const TypeBindings &bindings);
 
 } // namespace detail
+
+/*
+ * Conservative runtime check that a bound type argument satisfies a declared
+ * generic constraint.  The constraint text is parsed with `type_vars` treated
+ * as type variables and resolved through the active type environment, so
+ * self-referential constraints (T: Add[int, T]) see the binding being
+ * validated.  Returns false only on a definite mismatch.
+ */
+bool type_arg_satisfies_constraint(const struct type_constraint *arg,
+                                   const char *constraint_text,
+                                   const std::vector<std::string> &type_vars,
+                                   std::string &error);
+
 } // namespace typecheck
 } // namespace ski
 

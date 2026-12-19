@@ -1,12 +1,15 @@
 #include "typecheck_types.h"
 
+#include "diagnostics.h"
 #include "eval_context.h"
 #include "refvalue.h"
 #include "static_type.h"
 #include "structtype.h"
+#include "type_text_parser.h"
 
 #include <cstdint>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace ski {
 namespace typecheck {
@@ -653,8 +656,127 @@ struct type_instance_installer {
     }
 } g_type_instance_installer;
 
+/* ---- runtime generic constraint validation ---- */
+
+/* Parse a declared constraint text, keeping generic parameter names as type
+ * variables.  Interned TypeNodes make the result stable for the process, so
+ * the parsed form is cached per (text, variable set). */
+const TypeNode *parse_constraint_text(const std::string &text,
+                                      const std::vector<std::string> &vars) {
+    static std::unordered_map<std::string, const TypeNode *> cache;
+    std::string key = text;
+    for (const std::string &var : vars) {
+        key += '\x1f';
+        key += var;
+    }
+    auto found = cache.find(key);
+    if (found != cache.end())
+        return found->second;
+    std::unordered_set<std::string> var_set(vars.begin(), vars.end());
+    std::vector<struct type_constraint *> parsed;
+    std::string error;
+    const TypeNode *node = nullptr;
+    if (parse_type_list_text(text, diag_current_source_name().c_str(), parsed,
+                             error, true, &var_set) &&
+        !parsed.empty()) {
+        node = type_from_constraint(parsed[0]);
+    }
+    for (struct type_constraint *item : parsed)
+        free_type_constraint(item);
+    cache[key] = node;
+    return node;
+}
+
+enum class ConstraintMatch { Ok, Unknown, Mismatch };
+
+ConstraintMatch constraint_match(const TypeNode *actual,
+                                 const TypeNode *declared) {
+    if (!actual || !declared)
+        return ConstraintMatch::Unknown;
+    if (actual->kind == TYPE_ANY || declared->kind == TYPE_ANY)
+        return ConstraintMatch::Ok;
+    /* Unresolved type variable: the environment does not know it. */
+    if (declared->kind == TYPE_VAR)
+        return ConstraintMatch::Unknown;
+    if (actual->kind == TYPE_UNION) {
+        ConstraintMatch result = ConstraintMatch::Ok;
+        for (const TypeNode *member : actual->args) {
+            ConstraintMatch match = constraint_match(member, declared);
+            if (match == ConstraintMatch::Mismatch)
+                return ConstraintMatch::Mismatch;
+            if (match == ConstraintMatch::Unknown)
+                result = ConstraintMatch::Unknown;
+        }
+        return result;
+    }
+    /* Intersection constraint: every member must hold. */
+    if (declared->kind == TYPE_INTERSECTION) {
+        ConstraintMatch result = ConstraintMatch::Ok;
+        for (const TypeNode *member : declared->args) {
+            ConstraintMatch match = constraint_match(actual, member);
+            if (match == ConstraintMatch::Mismatch)
+                return ConstraintMatch::Mismatch;
+            if (match == ConstraintMatch::Unknown)
+                result = ConstraintMatch::Unknown;
+        }
+        return result;
+    }
+    /* Union constraint: one member suffices. */
+    if (declared->kind == TYPE_UNION) {
+        ConstraintMatch result = ConstraintMatch::Mismatch;
+        for (const TypeNode *member : declared->args) {
+            ConstraintMatch match = constraint_match(actual, member);
+            if (match == ConstraintMatch::Ok)
+                return ConstraintMatch::Ok;
+            if (match == ConstraintMatch::Unknown)
+                result = ConstraintMatch::Unknown;
+        }
+        return result;
+    }
+    switch (match_type(actual, declared)) {
+        case MatchResult::Ok:
+            return ConstraintMatch::Ok;
+        case MatchResult::Mismatch:
+            return ConstraintMatch::Mismatch;
+        default:
+            return ConstraintMatch::Unknown;
+    }
+}
+
+bool check_type_arg_satisfies_constraint(
+    const struct type_constraint *arg, const char *constraint_text,
+    const std::vector<std::string> &type_vars, std::string &error) {
+    if (!arg || !constraint_text || !*constraint_text)
+        return true;
+    const TypeNode *declared = parse_constraint_text(constraint_text,
+                                                     type_vars);
+    if (!declared)
+        return true;
+    const TypeNode *actual = type_from_constraint(arg);
+    if (!actual)
+        return true;
+    /* Resolve type variables through the active environment.  Self-referential
+     * constraints (T: Add[int, T]) see the binding being validated because
+     * the frame is already pushed. */
+    declared = resolve_type_node(declared);
+    if (constraint_match(actual, declared) != ConstraintMatch::Mismatch)
+        return true;
+    error = std::string("type argument ") + type_display(actual) +
+            " does not satisfy constraint " + type_display(declared);
+    return false;
+}
+
 } // namespace
 
 } // namespace detail
+
+bool type_arg_satisfies_constraint(const struct type_constraint *arg,
+                                   const char *constraint_text,
+                                   const std::vector<std::string> &type_vars,
+                                   std::string &error) {
+    return detail::check_type_arg_satisfies_constraint(
+        arg, constraint_text, type_vars, error);
+}
+
 } // namespace typecheck
 } // namespace ski

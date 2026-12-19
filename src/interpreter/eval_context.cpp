@@ -1,8 +1,10 @@
 #include "eval_context.h"
 
+#include "diagnostics.h"
 #include "gc_roots.h"
 #include "refvalue.h"
 #include "structtype.h"
+#include "typecheck_types.h"
 #include "valuetype.h"
 
 #include <algorithm>
@@ -157,6 +159,68 @@ void fill_receiver_bindings(std::vector<type_env_binding> &bindings,
 
 } // namespace
 
+namespace {
+
+const std::string &declared_constraint(
+    const std::vector<std::string> &params,
+    const std::vector<std::string> &constraints, const char *name) {
+    static const std::string empty;
+    if (!name)
+        return empty;
+    for (std::size_t i = 0; i < params.size() && i < constraints.size(); ++i) {
+        if (params[i] == name)
+            return constraints[i];
+    }
+    return empty;
+}
+
+/* Re-check the bindings of the frame starting at `mark` against the declared
+ * constraints of the callee and its receiver type.  Captured closure bindings
+ * are not re-validated: their names are shadowed by the callee's own
+ * parameters and they were checked when they were bound. */
+bool validate_type_env_bindings(eval_context &context, std::size_t mark,
+                                const struct function_code *code,
+                                const struct value_t *receiver) {
+    const struct type_def *receiver_def = receiver_type_def(receiver);
+    if ((!code || code->generic_params.empty()) &&
+        (!receiver_def || receiver_def->generic_params.empty()))
+        return true;
+    std::vector<std::string> type_vars;
+    if (code)
+        type_vars.insert(type_vars.end(), code->generic_params.begin(),
+                         code->generic_params.end());
+    if (receiver_def)
+        type_vars.insert(type_vars.end(),
+                         receiver_def->generic_params.begin(),
+                         receiver_def->generic_params.end());
+    for (std::size_t i = mark; i < context.type_env_bindings.size(); ++i) {
+        const type_env_binding &binding = context.type_env_bindings[i];
+        if (!binding.name || !binding.type)
+            continue;
+        std::string constraint;
+        if (code)
+            constraint = declared_constraint(code->generic_params,
+                                             code->generic_constraints,
+                                             binding.name);
+        if (constraint.empty() && receiver_def)
+            constraint = declared_constraint(
+                receiver_def->generic_params,
+                receiver_def->generic_constraints, binding.name);
+        if (constraint.empty())
+            continue;
+        std::string error;
+        if (!ski::typecheck::type_arg_satisfies_constraint(
+                binding.type.get(), constraint.c_str(), type_vars, error)) {
+            yyerror("%s for type parameter %s", error.c_str(),
+                    binding.name);
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 bool type_env_push(
     const struct value_t *receiver, const struct function_code *code,
     const std::vector<std::shared_ptr<const struct type_constraint>>
@@ -164,6 +228,21 @@ bool type_env_push(
     const std::vector<struct type_env_capture> *captured) {
     eval_context &context = active_eval_context();
     const std::size_t mark = context.type_env_bindings.size();
+    /* A type argument that is itself a type variable of the caller
+     * (need_hash[U]) is resolved in the caller's environment first: the new
+     * frame must not see the caller's parameters, so the name would be
+     * unbound there.  Deeper occurrences stay erased. */
+    auto resolve_outer_var =
+        [](const std::shared_ptr<const struct type_constraint> &arg)
+        -> std::shared_ptr<const struct type_constraint> {
+        if (!arg || !arg->name)
+            return arg;
+        if (arg->kind != TYPE_VAR && arg->kind != TYPE_NAMED)
+            return arg;
+        std::shared_ptr<const struct type_constraint> bound =
+            type_env_lookup(arg->name);
+        return bound ? bound : arg;
+    };
     /* An outer frame must stay isolated even when this call binds nothing. */
     const bool need_barrier = !context.type_envs.empty();
     /* Captured bindings come first so the callee's own parameters (and the
@@ -190,8 +269,8 @@ bool type_env_push(
         const std::size_t count =
             std::min(code->generic_params.size(), explicit_args->size());
         for (std::size_t i = 0; i < count; ++i) {
-            const std::shared_ptr<const struct type_constraint> &arg =
-                (*explicit_args)[i];
+            std::shared_ptr<const struct type_constraint> arg =
+                resolve_outer_var((*explicit_args)[i]);
             if (!arg)
                 continue;
             /* Explicit arguments are appended after the receiver's, so a
@@ -203,6 +282,13 @@ bool type_env_push(
     if (context.type_env_bindings.size() == mark && !need_barrier)
         return false;
     context.type_envs.push_back({mark, g_type_env_next_id++});
+    /* Validate the arguments bound to this frame against the declared
+     * constraints.  Runs after the push so self-referential constraints
+     * (T: Add[int, T]) resolve through the environment. */
+    if (!validate_type_env_bindings(context, mark, code, receiver)) {
+        type_env_pop();
+        return false;
+    }
     return true;
 }
 

@@ -100,4 +100,27 @@ ts_test("function value type args equality", func() {
   ts_eq(meta_bound_identity[int] == meta_bound_identity[string], false);
 });
 
+func meta_make_typed[T any]() {
+  return func(x) { let y: T = x; return y; };
+}
+
+ts_test("closure keeps type env", func() {
+  let typed_int = meta_make_typed[int]();
+  ts_eq(typed_int(5), 5);
+  let bad: any = "s";
+  let result = std.result.capture(func() { typed_int(bad); });
+  ts_eq(std.result.is_err(result), true);
+});
+
+func meta_need_hash[T Hashable](x: T) { return x; }
+func meta_forward[U any](x: U) { return meta_need_hash[U](x); }
+
+ts_test("runtime constraint check", func() {
+  ts_eq(meta_forward[string]("s"), "s");
+  ts_eq(meta_forward[int](5), 5);
+  let bad: any = [1, 2];
+  let result = std.result.capture(func() { meta_forward[list](bad); });
+  ts_eq(std.result.is_err(result), true);
+});
+
 ts_finish();
