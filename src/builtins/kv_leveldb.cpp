@@ -29,6 +29,7 @@ struct leveldb_store {
 #endif
 };
 
+#ifdef SKI_ENABLE_LEVELDB
 const native_type kLevelDbType = {
     "kv_leveldb",
     [](const void *) { return std::string("<kv_leveldb>"); },
@@ -37,6 +38,7 @@ const native_type kLevelDbType = {
     nullptr,
     nullptr,
 };
+#endif
 
 using ski::builtins_internal::dict_set;
 
