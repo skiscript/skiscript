@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-struct dynamic_library;
+class dynamic_library;
 
 namespace ski {
 

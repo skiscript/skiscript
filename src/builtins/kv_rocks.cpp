@@ -28,6 +28,10 @@ struct rocks_store {
 #endif
 };
 
+using ski::builtins_internal::dict_set;
+
+#ifdef SKI_ENABLE_ROCKSDB
+
 const native_type kRocksType = {
     "kv_rocks",
     [](const void *) { return std::string("<kv_rocks>"); },
@@ -36,10 +40,6 @@ const native_type kRocksType = {
     nullptr,
     nullptr,
 };
-
-using ski::builtins_internal::dict_set;
-
-#ifdef SKI_ENABLE_ROCKSDB
 
 bool rocks_store_from_value(struct value_t *value,
                             std::shared_ptr<rocks_store> &out) {

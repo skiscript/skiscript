@@ -63,7 +63,7 @@ struct Checker : public BuiltinContext {
     std::unordered_set<std::string> warnings;
     bool error_ = false;
 
-    void report_error(int line, int column, const char *message);
+    void report_error(int line, int column, const char *message) override;
 
     void report_warning(int line, int column, const char *message);
 
@@ -325,13 +325,13 @@ struct Checker : public BuiltinContext {
 
     const TypeNode *infer_iterable_element(struct ast *iterable,
                                            bool value_part,
-                                           Env &env);
+                                           Env &env) override;
 
-    const TypeNode *named_function_result(const char *name);
+    const TypeNode *named_function_result(const char *name) override;
 
     const TypeNode *infer_lambda_result(struct ast *function,
                                         const TypeNode *element,
-                                        Env &env);
+                                        Env &env) override;
 
     void bind_pattern_types(const struct ast *node,
                             const TypeNode *value, Env &env,
@@ -419,7 +419,7 @@ struct Checker : public BuiltinContext {
 
     bool check_stmt(struct ast *stmt, Env &env);
 
-    const TypeNode *infer(struct ast *expr, Env &env);
+    const TypeNode *infer(struct ast *expr, Env &env) override;
 };
 
 } // namespace detail

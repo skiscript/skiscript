@@ -48,9 +48,6 @@ constexpr builtin_signature kTextIntToText{
 constexpr builtin_signature kText2ToInt{
     2, {builtin_kind::String, builtin_kind::String, builtin_kind::Any},
     builtin_kind::Int};
-constexpr builtin_signature kBytesToInt{
-    1, {builtin_kind::Bytes, builtin_kind::Any, builtin_kind::Any},
-    builtin_kind::Int};
 constexpr builtin_signature kBytesIntToByte{
     2, {builtin_kind::Bytes, builtin_kind::Int, builtin_kind::Any},
     builtin_kind::Byte};

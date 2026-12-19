@@ -281,10 +281,6 @@ const native_type kProcessType = {
     &kProcessCapability,
 };
 
-const native_type kProcessPipeType = {
-    "process_pipe", describe_pipe, nullptr,
-};
-
 void close_pipe(process_pipe *pipe) {
     if (!pipe || !pipe->open)
         return;

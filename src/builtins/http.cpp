@@ -172,14 +172,6 @@ using tls_sni_cert = ski_tls_server_options::sni_cert;
 
 namespace {
 
-constexpr long long kHttpShutdownForceGraceMs = 5000;
-
-#if defined(_WIN32)
-constexpr int kForceKillSignal = 9;
-#else
-constexpr int kForceKillSignal = SIGKILL;
-#endif
-
 using ski::builtins_internal::free_args;
 
 using ski::http_internal::connection_key;

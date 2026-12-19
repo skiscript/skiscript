@@ -223,7 +223,7 @@ std::string relative_to_root(const std::string &root,
 }
 #endif
 
-struct watcher_state;
+class watcher_state;
 
 class platform_backend {
   public:
@@ -234,7 +234,7 @@ class platform_backend {
     virtual void stop() = 0;
 };
 
-#if !defined(_WIN32)
+#if defined(__linux__)
 const char *errno_kind(int code) {
     if (code == ENOENT || code == ENOTDIR)
         return "fs.not_found";

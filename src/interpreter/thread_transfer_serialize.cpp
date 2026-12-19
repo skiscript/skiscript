@@ -33,7 +33,6 @@ constexpr uint32_t kPayloadMagic = 0x48545453u; /* "STTH" */
 constexpr uint32_t kPayloadVersion = 18u;
 constexpr uint32_t kEndianMarker = 0x01020304u;
 constexpr uint32_t kMaxCount = 1000000u;
-constexpr uint32_t kMaxString = 64u * 1024u * 1024u;
 constexpr int kMaxDepth = 64;
 
 thread_local std::unordered_map<
