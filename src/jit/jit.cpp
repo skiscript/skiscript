@@ -3870,20 +3870,43 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
         a.mov(x16, asmjit::imm(address));
         a.blr(x16);
     };
+    /* asmjit rejects (and silently drops) out-of-range encodings: the
+     * LDR/STR signed imm9 only spans [-256, 255] and SUB imm12 only 4095, so
+     * larger frame offsets go through an address register. */
+    auto address_of = [&](const Gp &reg, int off) {
+        const uint64_t magnitude =
+            static_cast<uint64_t>(-static_cast<int64_t>(off));
+        if (magnitude <= 4095) {
+            a.sub(reg, x29, asmjit::imm(magnitude));
+        } else {
+            a.mov(x16, asmjit::imm(magnitude));
+            a.sub(reg, x29, x16);
+        }
+    };
     auto frame_load = [&](const Gp &reg, int off) {
-        a.ldr(reg, ptr(x29, -off));
+        if (off >= -256) {
+            a.ldr(reg, ptr(x29, off));
+        } else {
+            address_of(x15, off);
+            a.ldr(reg, ptr(x15, 0));
+        }
     };
     auto frame_store = [&](int off, const Gp &reg) {
-        a.str(reg, ptr(x29, -off));
+        if (off >= -256) {
+            a.str(reg, ptr(x29, off));
+        } else {
+            address_of(x15, off);
+            a.str(reg, ptr(x15, 0));
+        }
     };
     auto value_load = [&](const Gp &reg, int depth) {
-        a.ldr(reg, ptr(x29, stack_off(depth)));
+        frame_load(reg, stack_off(depth));
     };
     auto value_store = [&](int depth, const Gp &reg) {
-        a.str(reg, ptr(x29, stack_off(depth)));
+        frame_store(stack_off(depth), reg);
     };
     auto clear_slot = [&](int depth) {
-        a.str(xzr, ptr(x29, stack_off(depth)));
+        frame_store(stack_off(depth), xzr);
     };
     auto check_abort = [&](const Gp &reg) { a.cbz(reg, abort_label); };
 
@@ -3892,7 +3915,11 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
     a.sub(sp, sp, 16);
     a.stp(x29, x30, ptr(sp, 0));
     a.mov(x29, sp);
-    a.sub(sp, sp, asmjit::imm(frame_size));
+    for (int remaining = frame_size; remaining > 0;) {
+        const int chunk = std::min(remaining, 4080);
+        a.sub(sp, sp, asmjit::imm(chunk));
+        remaining -= chunk;
+    }
 
     frame_store(kTsOff, x0);
     frame_store(kDefOff, x1);
@@ -3907,12 +3934,12 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
         frame_store(kTypeEnvMarkOff, x9);
 
     for (uint32_t i = 0; i < value_count; ++i)
-        a.str(xzr, ptr(x29, value_off(i)));
+        frame_store(value_off(i), xzr);
     for (uint32_t i = 0; i < iter_count * 4; ++i)
-        a.str(xzr, ptr(x29, -(kHeaderSize + 8 + static_cast<int>(i) * 8)));
+        frame_store(-(kHeaderSize + 8 + static_cast<int>(i) * 8), xzr);
     for (uint32_t i = 0; i < proto.nparams; ++i) {
         a.ldr(x9, ptr(x2, static_cast<int>(i) * 8));
-        a.str(x9, ptr(x29, param_off(i)));
+        frame_store(param_off(i), x9);
     }
 
     frame_load(x0, kTsOff);
@@ -3938,7 +3965,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
     call_addr(fn_address(&ski_jit_push_handler_mark));
     frame_store(kHandlerMarkOff, x0);
     frame_load(x0, kTsOff);
-    a.sub(x1, x29, values_low);
+    address_of(x1, -values_low);
     a.mov(x2, asmjit::imm(value_count));
     call_addr(fn_address(&ski_jit_push_roots));
     frame_store(kRootMarkOff, x0);
@@ -3992,7 +4019,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
             }
 
             case ski::bc::Op::LoadParam:
-                a.ldr(x0, ptr(x29, param_off(ins.b)));
+                frame_load(x0, param_off(ins.b));
                 call_addr(fn_address(&ski_jit_dup));
                 value_store(depth, x0);
                 check_abort(x0);
@@ -4002,7 +4029,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 const int value_depth = depth - 1;
                 a.mov(x0, asmjit::imm(fn_address(&proto)));
                 a.mov(x1, asmjit::imm(ins.b));
-                a.add(x2, x29, param_off(ins.b));
+                address_of(x2, param_off(ins.b));
                 value_load(x3, value_depth);
                 a.mov(x4, asmjit::imm((ins.b == 0 && proto.is_method &&
                                       !proto.inout_receiver)
@@ -4103,7 +4130,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 a.add(x0, x29,
                       stack_off(static_cast<int>(proto.max_stack) +
                                 static_cast<int>(desc_index)));
-                a.add(x1, x29, iter_state_off(desc_index));
+                address_of(x1, iter_state_off(desc_index));
                 a.mov(x2, asmjit::imm(
                               fn_address(&proto.iters[desc_index])));
                 value_load(x3, value_depth);
@@ -4120,10 +4147,10 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 a.add(x0, x29,
                       stack_off(static_cast<int>(proto.max_stack) +
                                 static_cast<int>(desc_index)));
-                a.add(x1, x29, iter_state_off(desc_index));
-                a.add(x2, x29, slot_off(desc.key_slot));
+                address_of(x1, iter_state_off(desc_index));
+                address_of(x2, slot_off(desc.key_slot));
                 if (desc.two_vars)
-                    a.add(x3, x29, slot_off(desc.value_slot));
+                    address_of(x3, slot_off(desc.value_slot));
                 else
                     a.mov(x3, xzr);
                 a.mov(x4, asmjit::imm(fn_address(&desc)));
@@ -4138,7 +4165,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 a.add(x0, x29,
                       stack_off(static_cast<int>(proto.max_stack) +
                                 static_cast<int>(ins.a)));
-                a.add(x1, x29, iter_state_off(ins.a));
+                address_of(x1, iter_state_off(ins.a));
                 call_addr(fn_address(&ski_jit_iter_end));
                 break;
 
@@ -4236,7 +4263,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 break;
 
             case ski::bc::Op::LoadSlot:
-                a.ldr(x0, ptr(x29, slot_off(ins.b)));
+                frame_load(x0, slot_off(ins.b));
                 a.mov(x1, asmjit::imm(loc.line));
                 a.mov(x2, asmjit::imm(loc.column));
                 call_addr(fn_address(&ski_jit_load_slot));
@@ -4248,7 +4275,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 const int value_depth = depth - 1;
                 a.mov(x0, asmjit::imm(fn_address(&proto.slots[ins.b])));
                 value_load(x1, value_depth);
-                a.add(x2, x29, slot_off(ins.b));
+                address_of(x2, slot_off(ins.b));
                 a.mov(x3, asmjit::imm(loc.line));
                 a.mov(x4, asmjit::imm(loc.column));
                 call_addr(fn_address(&ski_jit_define_slot));
@@ -4262,7 +4289,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 const int value_depth = depth - 1;
                 a.mov(x0, asmjit::imm(fn_address(&proto.slots[ins.b])));
                 value_load(x1, value_depth);
-                a.add(x2, x29, slot_off(ins.b));
+                address_of(x2, slot_off(ins.b));
                 a.mov(x3, asmjit::imm(loc.line));
                 a.mov(x4, asmjit::imm(loc.column));
                 call_addr(fn_address(&ski_jit_store_slot));
@@ -4276,7 +4303,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 const int value_depth = depth - 1;
                 a.mov(x0, asmjit::imm(fn_address(&proto.slots[ins.b])));
                 value_load(x1, value_depth);
-                a.add(x2, x29, slot_off(ins.b));
+                address_of(x2, slot_off(ins.b));
                 a.mov(x3, asmjit::imm(ins.flags));
                 a.mov(x4, asmjit::imm(pack_loc(loc)));
                 call_addr(fn_address(&ski_jit_compound_slot));
@@ -4288,7 +4315,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
 
             case ski::bc::Op::IncDecSlot:
                 a.mov(x0, asmjit::imm(fn_address(&proto.slots[ins.b])));
-                a.add(x1, x29, slot_off(ins.b));
+                address_of(x1, slot_off(ins.b));
                 a.mov(x2, asmjit::imm(ins.a ? 1 : -1));
                 a.mov(x3, asmjit::imm((ins.flags & 1) ? 1 : 0));
                 a.mov(x4, asmjit::imm(pack_loc(loc)));
@@ -4302,7 +4329,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 frame_load(x0, kDefOff);
                 a.mov(x1, asmjit::imm(ins.b));
                 value_load(x2, value_depth);
-                a.add(x3, x29, param_off(ins.b));
+                address_of(x3, param_off(ins.b));
                 a.mov(x4, asmjit::imm(ins.flags));
                 a.mov(x5, asmjit::imm(pack_loc(loc)));
                 call_addr(fn_address(&ski_jit_compound_param));
@@ -4317,7 +4344,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 a.mov(x1, asmjit::imm(ins.b));
                 a.mov(x2, asmjit::imm(ins.a ? 1 : -1));
                 a.mov(x3, asmjit::imm((ins.flags & 1) ? 1 : 0));
-                a.add(x4, x29, param_off(ins.b));
+                address_of(x4, param_off(ins.b));
                 a.mov(x5, asmjit::imm(pack_loc(loc)));
                 call_addr(fn_address(&ski_jit_incdec_param));
                 value_store(depth, x0);
@@ -4326,7 +4353,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
 
             case ski::bc::Op::ClearSlot:
                 frame_load(x0, kTsOff);
-                a.add(x1, x29, slot_off(ins.b));
+                address_of(x1, slot_off(ins.b));
                 call_addr(fn_address(&ski_jit_clear_slot));
                 break;
 
@@ -4334,9 +4361,9 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 const uint32_t left = ins.a;
                 const uint32_t right = ins.b & 0xffffu;
                 const uint32_t dest = ins.b >> 16;
-                a.ldr(x0, ptr(x29, slot_off(left)));
-                a.ldr(x1, ptr(x29, slot_off(right)));
-                a.add(x2, x29, slot_off(dest));
+                frame_load(x0, slot_off(left));
+                frame_load(x1, slot_off(right));
+                address_of(x2, slot_off(dest));
                 a.mov(x3, asmjit::imm(fn_address(&proto.slots[dest])));
                 a.mov(x4, asmjit::imm(slot_op_char(ins.flags)));
                 a.mov(x5, asmjit::imm(pack_loc(loc)));
@@ -4348,10 +4375,10 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
 
             case ski::bc::Op::BinarySlotConst: {
                 const uint32_t dest = ins.a;
-                a.ldr(x0, ptr(x29, slot_off(dest)));
+                frame_load(x0, slot_off(dest));
                 a.mov(x1, asmjit::imm(fn_address(
                               proto.consts[ins.b].value.get())));
-                a.add(x2, x29, slot_off(dest));
+                address_of(x2, slot_off(dest));
                 a.mov(x3, asmjit::imm(fn_address(&proto.slots[dest])));
                 a.mov(x4, asmjit::imm(slot_op_char(ins.flags)));
                 a.mov(x5, asmjit::imm(pack_loc(loc)));
@@ -4364,7 +4391,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
             case ski::bc::Op::NewList: {
                 const int count = static_cast<int>(ins.b);
                 const int first = depth - count;
-                a.add(x0, x29, stack_off(first));
+                address_of(x0, stack_off(first));
                 a.mov(x1, asmjit::imm(count));
                 a.mov(x2, asmjit::imm(
                               static_cast<uint32_t>(ins.flags & 1)));
@@ -4381,7 +4408,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
             case ski::bc::Op::NewDict: {
                 const int count = static_cast<int>(ins.b);
                 const int first = depth - count * 2;
-                a.add(x0, x29, stack_off(first));
+                address_of(x0, stack_off(first));
                 a.mov(x1, asmjit::imm(count));
                 a.mov(x2, asmjit::imm(loc.line));
                 a.mov(x3, asmjit::imm(loc.column));
@@ -4400,7 +4427,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 const int count = static_cast<int>(desc.fields.size());
                 const int first = depth - count;
                 a.mov(x0, asmjit::imm(fn_address(&desc)));
-                a.add(x1, x29, stack_off(first));
+                address_of(x1, stack_off(first));
                 if (static_cast<ski::bc::Op>(ins.op) ==
                     ski::bc::Op::NewEnum)
                     call_addr(fn_address(&ski_jit_new_enum));
@@ -4469,10 +4496,10 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 a.mov(x0, asmjit::imm(fn_address(&desc)));
                 switch (desc.base_kind) {
                     case ski::bc::IndexBaseKind::Slot:
-                        a.add(x1, x29, slot_off(desc.base_index));
+                        address_of(x1, slot_off(desc.base_index));
                         break;
                     case ski::bc::IndexBaseKind::Param:
-                        a.add(x1, x29, param_off(desc.base_index));
+                        address_of(x1, param_off(desc.base_index));
                         break;
                     default:
                         a.mov(x1, xzr);
@@ -4522,11 +4549,16 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 const bool assign =
                     static_cast<ski::bc::Op>(ins.op) ==
                     ski::bc::Op::AssignIndex;
+                const bool compound =
+                    static_cast<ski::bc::Op>(ins.op) ==
+                    ski::bc::Op::CompoundIndex;
+                /* Assign/compound leave the result below the indices; incdec
+                 * reuses the first index slot. */
                 const int value_depth =
-                    assign ? depth - count - 1 : depth - count - 1;
+                    assign || compound ? depth - count - 1 : depth - count;
                 const int indices_start = depth - count;
                 a.mov(x0, asmjit::imm(fn_address(&desc)));
-                a.add(x1, x29, stack_off(indices_start));
+                address_of(x1, stack_off(indices_start));
                 if (assign) {
                     value_load(x2, value_depth);
                 } else if (static_cast<ski::bc::Op>(ins.op) ==
@@ -4537,10 +4569,10 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 }
                 switch (desc.base_kind) {
                     case ski::bc::IndexBaseKind::Slot:
-                        a.add(x3, x29, slot_off(desc.base_index));
+                        address_of(x3, slot_off(desc.base_index));
                         break;
                     case ski::bc::IndexBaseKind::Param:
-                        a.add(x3, x29, param_off(desc.base_index));
+                        address_of(x3, param_off(desc.base_index));
                         break;
                     case ski::bc::IndexBaseKind::Upvalue:
                         frame_load(x3, kDefOff);
@@ -4696,10 +4728,10 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
             }
 
             case ski::bc::Op::Swap: {
-                a.ldr(x9, ptr(x29, stack_off(depth - 1)));
-                a.ldr(x10, ptr(x29, stack_off(depth - 2)));
-                a.str(x10, ptr(x29, stack_off(depth - 1)));
-                a.str(x9, ptr(x29, stack_off(depth - 2)));
+                frame_load(x9, stack_off(depth - 1));
+                frame_load(x10, stack_off(depth - 2));
+                frame_store(stack_off(depth - 1), x10);
+                frame_store(stack_off(depth - 2), x9);
                 break;
             }
 
@@ -4729,7 +4761,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 const int argc = static_cast<int>(ins.b);
                 const int callee_depth = depth - argc - 1;
                 value_load(x0, callee_depth);
-                a.add(x1, x29, stack_off(depth - argc));
+                address_of(x1, stack_off(depth - argc));
                 a.mov(x2, asmjit::imm(argc));
                 a.mov(x3, asmjit::imm(loc.line));
                 a.mov(x4, asmjit::imm(loc.column));
@@ -4743,12 +4775,12 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
 
             case ski::bc::Op::Return: {
                 const int value_depth = depth - 1;
-                a.ldr(x9, ptr(x29, stack_off(value_depth)));
+                frame_load(x9, stack_off(value_depth));
                 frame_store(kResultOff, x9);
                 clear_slot(value_depth);
                 if (proto.inout_receiver && !proto.suppress_inout_capture) {
                     frame_load(x0, kDefOff);
-                    a.ldr(x1, ptr(x29, param_off(0)));
+                    frame_load(x1, param_off(0));
                     a.mov(x2, x9);
                     call_addr(fn_address(&ski_jit_capture_inout_self));
                 }
@@ -4782,7 +4814,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 : -1;
         if (final_depth > 0) {
             const int value_depth = final_depth - 1;
-            a.ldr(x9, ptr(x29, stack_off(value_depth)));
+            frame_load(x9, stack_off(value_depth));
             frame_store(kResultOff, x9);
             clear_slot(value_depth);
         } else {
@@ -4835,7 +4867,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                              ski::jit::thread_state, frame_handler_mark))));
     call_addr(fn_address(ski_jit_discard_handlers));
     frame_load(x0, kTsOff);
-    a.sub(x1, x29, values_low);
+    address_of(x1, -values_low);
     a.mov(x2, asmjit::imm(value_count));
     call_addr(fn_address(&ski_jit_cleanup));
     frame_load(x0, kResultOff);
