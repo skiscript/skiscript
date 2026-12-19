@@ -157,6 +157,9 @@ analysis_result analyze_source_text(const std::string &source,
     diag_set_package_name("main");
     diag_set_module_name("");
     ski::typecheck::forget_source(options.source_name);
+    /* Check this file after it is fully parsed so forward references and
+     * mutual recursion see every declaration. */
+    ski::typecheck::enable_deferred_checks(options.source_name);
 
     eval_context context;
     set_active_eval_context(&context);
@@ -173,6 +176,7 @@ analysis_result analyze_source_text(const std::string &source,
         check_only_guard check_only;
         package_install_default_std();
         yyparse();
+        ski::typecheck::run_deferred_checks();
     }
     result.diagnostics = diag_collect_end();
     g_resolve_imported_macros = saved_resolve_macros;

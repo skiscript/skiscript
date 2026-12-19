@@ -4011,6 +4011,7 @@ top_statement: top_expression EOL {
         block_contexts.clear();
         active_eval_context().runtime_error_count = 0;
         diag_set_location(0, 0);
+        bool deferred_check = false;
 
         if (g_include_collect) {
             if ($1 && !include_declaration_allowed($1)) {
@@ -4030,7 +4031,12 @@ top_statement: top_expression EOL {
 
         if (!g_macro_only_parse) {
             note_generic_decl($1);
-            if (!g_statement_invalid && $1 &&
+            /* Analysis modes may defer checking to the end of the file so
+             * forward references see every declaration. */
+            if (!g_statement_invalid && $1)
+                deferred_check =
+                    ski::typecheck::check_statement_deferred($1);
+            if (!deferred_check && !g_statement_invalid && $1 &&
                 !ski::typecheck::check_statement($1))
                 g_statement_invalid = true;
 
@@ -4114,7 +4120,8 @@ top_statement: top_expression EOL {
             freeval(rslt);
         }
 
-        if ($1) treefree($1);
+        /* A deferred statement is owned by the check queue. */
+        if ($1 && !deferred_check) treefree($1);
         $1 = NULL;
         $$ = NULL;
         if (g_interrupted || sys_exit_requested() ||

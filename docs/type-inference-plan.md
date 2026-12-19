@@ -125,7 +125,7 @@
 | `let x: string = 1;` | 不报错：`check_store_expr` 对非 `needs_static_check` 的标量直接返回（`typecheck_expr.cpp:307`） | 与 `return` 一致，按 `match_type` / 标量隐式转换检查 |
 | `func h(x = 1)` | 参数为 `any`：默认值只按声明类型检查（`typecheck_func.cpp:104`），不参与推导 | 默认值给出约束 `int` |
 | `x -> { x[0]; x + 1; }` | 多个使用点无法合并时回退 `any`（`typecheck_param_infer.cpp:95`） | 对 union 约束做最小分发后再求交 |
-| 前向 / 相互递归调用 | 函数在检查到定义时才登记（`typecheck_func.cpp:75`），先调用者拿到 `any` | 声明前置扫描，先登记所有签名 |
+| 前向 / 相互递归调用 | **已实现**：lint / LSP 在整份文件解析完后再检查（`enable_deferred_checks`），函数声明解析时已登记；未标注返回值的函数仍受检查顺序限制 | 带注解的签名全部可见；未注解的返回值可再做迭代或依赖排序 |
 | `let f = n -> ... f(n - 1);` | 先推导右值再绑定（`typecheck_stmt.cpp:26`），递归引用为 `any` | 预声明绑定（上下文签名或占位类型变量） |
 | `for v in (list[int] \| list[string])` | `iterable_element` 无 union 分支，元素为 `any` | `int \| string` |
 | `let Box { value } = b;`（`b: Box[int]`） | 字段取模式自身定义的类型 `T`，不代入 subject 实参（`typecheck_pattern.cpp:235`） | `int`（用 subject 的实例参数实例化） |
@@ -187,6 +187,17 @@
 - 仍缺：`if` / `match` / `switch` 结束后不合并分支环境（除上文的
   提前返回），分支内赋值的类型不会流回。
 
+### 8.7 检查阶段与顺序
+
+- `ski lint` / `ski lsp` 现在把当前源文件的顶层语句排队，等整份文件
+  （含导入包）解析完再检查；导入包仍按原顺序即时检查；
+- 队列保存每条语句的 source / package，检查时恢复，因此持久绑定和
+  诊断位置仍按文件隔离；
+- 收益：带注解的函数、相互递归、`struct` / `enum` 之后的调用都能解析；
+- 仍受限：顶层 `let` 在 check-only 模式下不执行，前向引用它的语句
+  仍会拿到 `any`；未注解返回值的函数按源码顺序推断，前向调用者也可能
+  先看到 `any`。
+
 可空收窄和提前返回是使用频率最高、对 LSP 体验最大的两项。
 
 ### 8.5 对工具的消费方式
@@ -204,7 +215,7 @@
 1. union 最小化 + `map_union` 分发助手（已落地：`join_types`、
    运算符、`**`；成员访问 / 下标 / 协议求交仍待接入）；
 2. 隐式 any 来源标记（小改动，建立度量）；
-3. 顶层声明前置扫描（前向引用 / 相互递归，尚未实现）；
+3. 顶层声明前置扫描（前向引用 / 相互递归）：lint / LSP 已改为解析完整文件后统一检查；`let` 的前向引用与未注解返回值仍需后续处理；
 4. `match` 表达式结果合并（已实现；arm 内 subject 收窄待做）；
 5. 可空 / 真值 / 提前返回 / 三元收窄（已实现；switch 待做）；
 6. 内层赋值改为 join 或分支合并；

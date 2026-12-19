@@ -1,5 +1,7 @@
 #include "typecheck.h"
 
+#include "ast.h"
+#include "diagnostics.h"
 #include "typecheck_builtins.h"
 #include "typecheck_state.h"
 #include "typecheck_generic.h"
@@ -27,6 +29,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "typecheck_checker.h"
@@ -58,6 +61,55 @@ void forget_source(const std::string &source_name) {
     g_selective_import_names.erase(source_name);
     g_persistent_bindings.erase(source_name);
     g_exported_types.erase(source_name);
+}
+
+namespace {
+
+struct deferred_statement {
+    struct ast *node = nullptr;
+    std::string source;
+    std::string package;
+};
+
+thread_local std::string g_deferred_source;
+thread_local std::vector<deferred_statement> g_deferred_statements;
+
+struct diag_source_guard {
+    std::string source = diag_current_source_name();
+    std::string package = diag_current_package_name();
+    ~diag_source_guard() {
+        diag_set_source_name(source);
+        diag_set_package_name(package);
+    }
+};
+
+} // namespace
+
+void enable_deferred_checks(const std::string &source_name) {
+    g_deferred_source = source_name;
+}
+
+bool check_statement_deferred(struct ast *statement) {
+    if (!statement || g_deferred_source.empty() ||
+        g_deferred_source != diag_current_source_name())
+        return false;
+    g_deferred_statements.push_back({statement,
+                                     diag_current_source_name(),
+                                     diag_current_package_name()});
+    return true;
+}
+
+void run_deferred_checks() {
+    std::vector<deferred_statement> pending;
+    pending.swap(g_deferred_statements);
+    for (deferred_statement &item : pending) {
+        diag_source_guard guard;
+        diag_set_source_name(item.source);
+        diag_set_package_name(item.package);
+        check_statement(item.node);
+        treefree(item.node);
+    }
+    g_deferred_source.clear();
 }
 
 } // namespace typecheck

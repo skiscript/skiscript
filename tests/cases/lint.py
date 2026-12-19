@@ -292,3 +292,26 @@ def run_cases():
         "unused macro fragment" in item["message"]
         for item in payload["diagnostics"]
     ), payload
+
+    forward_reference = run_lint(
+        "func takes_string(v: string) {}\n"
+        "func caller() { takes_string(callee()); }\n"
+        "func callee(): int { return 1; }\n",
+        "--typecheck=strict",
+    )
+    assert forward_reference.returncode == 1, forward_reference.stderr
+    assert "expected string, got int" in forward_reference.stderr, (
+        forward_reference.stderr
+    )
+
+    mutual_recursion = run_lint(
+        "func takes_string(v: string) {}\n"
+        "func a(n: int): int { return n > 0 ? b(n - 1) : 0; }\n"
+        "func b(n: int): int { return n > 0 ? a(n - 1) : 1; }\n"
+        "func caller() { takes_string(a(1)); }\n",
+        "--typecheck=strict",
+    )
+    assert mutual_recursion.returncode == 1, mutual_recursion.stderr
+    assert "expected string, got int" in mutual_recursion.stderr, (
+        mutual_recursion.stderr
+    )
