@@ -129,7 +129,7 @@
 | `let f = n -> ... f(n - 1);` | 先推导右值再绑定（`typecheck_stmt.cpp:26`），递归引用为 `any` | 预声明绑定（上下文签名或占位类型变量） |
 | `for v in (list[int] \| list[string])` | `iterable_element` 无 union 分支，元素为 `any` | `int \| string` |
 | `let Box { value } = b;`（`b: Box[int]`） | **已实现**：用 subject 的实例参数实例化模式字段类型 | `int` |
-| `expr on error (e) { ... }` | `e` 为 `any`（`typecheck_stmt.cpp:442`） | `error` |
+| `expr on error (e) { ... }` | **已实现**：`e` 为 `error`，handler 体总会被检查；表达式结果仍为 `any`（错误路径可能返回不同类型） | 结果可按上下文 join |
 | 内层作用域赋值 | **已实现**：与既有类型 `join`（如 `int` 与 `string` → `int \| string`），不再直接降为 `any` | 分支合并仍待做 |
 
 ### 8.3 表达式推导
@@ -150,8 +150,8 @@
 `expected number, got string`。
 
 **8.3.2 `match` 表达式的结果。** **已实现**：`NODE_MATCH` 在 `infer` 中
-绑定模式后推断各 arm 的值（块体取最后一条语句），并用 `join_types`
-合并；语句 match 的 subject 收窄尚未复用到表达式 arm。
+推断各 arm 的值（块体取最后一条语句），并用 `join_types` 合并；arm 的
+subject 收窄与语句 match 共用 `prepare_match_arm`。
 
 **8.3.3 union 上的成员 / 下标 / 方法 / 可选链。**
 
@@ -182,8 +182,8 @@
   break / continue / goto / 嵌套块 / 双分支 if）；
 - **已实现**：三元 `cond ? a : b` 用条件事实检查两个分支；
 - **已实现**：`switch (x) { case 1 => ... }` 按字面量 case 值收窄，`default` 排除全部已列出的 case 类型；
-- 仍缺：`match` 表达式 arm 不窄化 subject；语句 match 只在 arm 内
-  窄化，结束后不合并；
+- **已实现**：`match` 表达式 arm 与语句 match 共用 subject 收窄；
+  但 match 结束后仍不合并分支环境；
 - 仍缺：`if` / `match` / `switch` 结束后不合并分支环境（除上文的
   提前返回），分支内赋值的类型不会流回。
 
@@ -219,7 +219,7 @@
    运算符、`**`；成员访问 / 下标 / 协议求交仍待接入）；
 2. 隐式 any 来源标记（小改动，建立度量）；
 3. 顶层声明前置扫描（前向引用 / 相互递归）：lint / LSP 已改为解析完整文件后统一检查；`let` 的前向引用与未注解返回值仍需后续处理；
-4. `match` 表达式结果合并（已实现；arm 内 subject 收窄待做）；
+4. `match` 表达式结果合并与 arm 内 subject 收窄（已实现）；
 5. 可空 / 真值 / 提前返回 / 三元 / switch 收窄（已实现）；
 6. 内层赋值改为 join（已实现）；分支合并仍待做；
 7. 模式绑定代入 subject 的泛型实参（已实现）；

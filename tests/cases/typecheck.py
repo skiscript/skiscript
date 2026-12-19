@@ -1373,6 +1373,24 @@ def run_cases():
           "}\n",
           stderr="type error: expected int, got string")
 
+    check("match expression narrows its subject per arm",
+          "struct A { f: int; }\n"
+          "struct B { s: string; }\n"
+          "func takes_string(v: string) {}\n"
+          "func f(x: A | B) {\n"
+          "  let y = match (x) {\n"
+          "    case is A => x.f;\n"
+          "    case is B => x.s;\n"
+          "  };\n"
+          "  takes_string(y);\n"
+          "}\n",
+          stderr="type error: expected string, got union[int, string]")
+
+    check("on error handler receives an error",
+          "func takes_string(v: string) {}\n"
+          "func f() { 1 on error (e) { takes_string(e); }; }\n",
+          stderr="type error: expected string, got error")
+
     check("binary operator distributes over a union",
           "func takes_string(v: string) {}\n"
           "func f(x: int | string) {\n"

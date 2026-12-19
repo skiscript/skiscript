@@ -347,6 +347,18 @@ struct Checker : public BuiltinContext {
                             bool fixed = false,
                             bool allow_unproven_tuple = false);
 
+    /*
+     * Prepare the environment of one match arm: narrow the subject by the
+     * type patterns of earlier unguarded arms and by this arm's type
+     * pattern, then bind the arm pattern.  `excluded` accumulates the type
+     * patterns across arms; the returned pattern (if any) should be appended
+     * after an unguarded arm.
+     */
+    const struct pattern_node *prepare_match_arm(
+        const struct ast *subject_expr, const TypeNode *subject,
+        const struct match_arm *arm, std::vector<const TypeNode *> &excluded,
+        Env &env, Env &child);
+
     bool check_struct_literal(struct ast *expr, Env &env);
 
     bool check_type_contracts(const TypeNode *type, int line, int column);

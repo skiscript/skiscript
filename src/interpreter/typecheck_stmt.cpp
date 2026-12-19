@@ -438,81 +438,20 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
         }
         case NODE_MATCH: {
             struct match_node *match = (struct match_node *)stmt;
-            bool fixed = expr_fixed(match->expr, env);
             const TypeNode *subject = infer(match->expr, env);
-            std::string subject_path;
-            bool has_subject_path =
-                narrow_path(match->expr, subject_path);
-            bool simple_subject =
-                has_subject_path &&
-                subject_path.find('.') == std::string::npos;
-            const VarInfo *subject_info =
-                simple_subject ? env.lookup(subject_path) : NULL;
-            if (simple_subject &&
-                (!subject_info || !subject_info->fixed)) {
-                has_subject_path = false;
-                subject_info = NULL;
-            }
-            const TypeNode *subject_original =
-                subject_info ? subject_info->type : subject;
             std::vector<const TypeNode *> excluded;
             for (struct match_arm *arm =
                      (struct match_arm *)match->arms;
                  arm; arm = (struct match_arm *)arm->next) {
                 Env child;
-                child.parent = &env;
-                const struct pattern_node *type_pattern = NULL;
-                if (arm->pattern) {
-                    const struct ast *inner = arm->pattern;
-                    while (inner &&
-                           ((const struct pattern_node *)inner)
-                                   ->nodetype == NODE_PATTERN_AS)
-                        inner = ((const struct pattern_node *)inner)
-                                    ->items;
-                    if (inner &&
-                        ((const struct pattern_node *)inner)
-                                ->nodetype == NODE_PATTERN_TYPE) {
-                        type_pattern =
-                            (const struct pattern_node *)inner;
-                    }
-                }
-                if (has_subject_path) {
-                    const TypeNode *narrowed = subject_original;
-                    for (const TypeNode *pattern : excluded)
-                        narrowed =
-                            narrow_exclude(narrowed, pattern);
-                    if (type_pattern && type_pattern->type) {
-                        const TypeNode *pattern =
-                            type_from_constraint(type_pattern->type);
-                        if (pattern->kind != TYPE_INVALID)
-                            narrowed =
-                                narrow_include(narrowed, pattern);
-                    }
-                    if (narrowed != subject_original) {
-                        if (simple_subject) {
-                            child.define(subject_path, narrowed, true);
-                            child.vars[subject_path].declared =
-                                subject_info->declared
-                                    ? subject_info->declared
-                                    : subject_info->type;
-                        } else {
-                            VarInfo info;
-                            info.type = narrowed;
-                            info.declared = subject_original;
-                            info.fixed = true;
-                            child.narrowed_paths[subject_path] = info;
-                        }
-                    }
-                }
-                if (arm->pattern)
-                    bind_pattern_types(arm->pattern, subject, child,
-                                       fixed);
+                const struct pattern_node *type_pattern =
+                    prepare_match_arm(match->expr, subject, arm,
+                                      excluded, env, child);
                 if (!check_expr(arm->guard, type_any(), child, false,
                                 false) ||
                     !check_stmt(arm->body, child))
                     return false;
-                if (has_subject_path && type_pattern &&
-                    type_pattern->type && !arm->guard) {
+                if (type_pattern && type_pattern->type && !arm->guard) {
                     const TypeNode *pattern =
                         type_from_constraint(type_pattern->type);
                     if (pattern->kind != TYPE_INVALID)
@@ -598,7 +537,7 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
             Env child;
             child.parent = &env;
             child.define(handler->name ? handler->name : "",
-                         type_any());
+                         type_builtin(TYPE_ERROR));
             return check_stmt(handler->body, child);
         }
         case 'n':
@@ -619,6 +558,67 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
         default:
             return check_expr(stmt, type_any(), env, false, false);
     }
+}
+
+const struct pattern_node *Checker::prepare_match_arm(
+    const struct ast *subject_expr, const TypeNode *subject,
+    const struct match_arm *arm, std::vector<const TypeNode *> &excluded,
+    Env &env, Env &child) {
+    child.parent = &env;
+    const struct pattern_node *type_pattern = NULL;
+    if (arm->pattern) {
+        const struct ast *inner = arm->pattern;
+        while (inner &&
+               ((const struct pattern_node *)inner)->nodetype ==
+                   NODE_PATTERN_AS)
+            inner = ((const struct pattern_node *)inner)->items;
+        if (inner &&
+            ((const struct pattern_node *)inner)->nodetype ==
+                NODE_PATTERN_TYPE)
+            type_pattern = (const struct pattern_node *)inner;
+    }
+    const bool fixed =
+        expr_fixed(const_cast<struct ast *>(subject_expr), env);
+    std::string subject_path;
+    bool has_subject_path = narrow_path(subject_expr, subject_path);
+    bool simple_subject =
+        has_subject_path && subject_path.find('.') == std::string::npos;
+    const VarInfo *subject_info =
+        simple_subject ? env.lookup(subject_path) : NULL;
+    if (simple_subject && (!subject_info || !subject_info->fixed)) {
+        has_subject_path = false;
+        subject_info = NULL;
+    }
+    const TypeNode *subject_original =
+        subject_info ? subject_info->type : subject;
+    if (has_subject_path) {
+        const TypeNode *narrowed = subject_original;
+        for (const TypeNode *pattern : excluded)
+            narrowed = narrow_exclude(narrowed, pattern);
+        if (type_pattern && type_pattern->type) {
+            const TypeNode *pattern =
+                type_from_constraint(type_pattern->type);
+            if (pattern->kind != TYPE_INVALID)
+                narrowed = narrow_include(narrowed, pattern);
+        }
+        if (narrowed != subject_original) {
+            if (simple_subject) {
+                child.define(subject_path, narrowed, true);
+                child.vars[subject_path].declared =
+                    subject_info->declared ? subject_info->declared
+                                           : subject_info->type;
+            } else {
+                VarInfo info;
+                info.type = narrowed;
+                info.declared = subject_original;
+                info.fixed = true;
+                child.narrowed_paths[subject_path] = info;
+            }
+        }
+    }
+    if (arm->pattern)
+        bind_pattern_types(arm->pattern, subject, child, fixed);
+    return type_pattern;
 }
 
 

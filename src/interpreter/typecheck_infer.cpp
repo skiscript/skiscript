@@ -1038,15 +1038,15 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
             const struct match_node *match =
                 (const struct match_node *)expr;
             const TypeNode *subject = infer(match->expr, env);
-            bool fixed = expr_fixed(match->expr, env);
+            std::vector<const TypeNode *> excluded;
             const TypeNode *result = nullptr;
             for (const struct match_arm *arm =
                      (const struct match_arm *)match->arms;
                  arm; arm = (const struct match_arm *)arm->next) {
                 Env child;
-                child.parent = &env;
-                if (arm->pattern)
-                    bind_pattern_types(arm->pattern, subject, child, fixed);
+                const struct pattern_node *type_pattern =
+                    prepare_match_arm(match->expr, subject, arm, excluded,
+                                      env, child);
                 if (arm->guard)
                     check_expr(arm->guard, type_any(), child, false,
                                false);
@@ -1060,6 +1060,12 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
                 const TypeNode *arm_type =
                     body ? infer(body, child) : type_any();
                 result = join_types(result, arm_type);
+                if (type_pattern && type_pattern->type && !arm->guard) {
+                    const TypeNode *pattern =
+                        type_from_constraint(type_pattern->type);
+                    if (pattern->kind != TYPE_INVALID)
+                        excluded.push_back(pattern);
+                }
             }
             return result ? result : type_any();
         }
@@ -1068,19 +1074,17 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
                 (struct on_error_node *)expr;
             warn_launch_on_error(expr);
             /*
-             * Check a protected do-block.  Plain expression handlers keep
-             * their existing lax treatment, but a statement block should
-             * still report type errors in its body.
+             * Check the protected expression and the handler body.  The
+             * result stays `any`: the handler may produce a different type
+             * on the error path.
              */
-            if (handler->call && handler->call->nodetype == 'X') {
-                check_expr(handler->call, type_any(), env, false,
-                           false);
-                Env child;
-                child.parent = &env;
-                child.define(handler->name ? handler->name : "",
-                             type_any());
-                check_stmt(handler->body, child);
-            }
+            if (handler->call)
+                check_expr(handler->call, type_any(), env, false, false);
+            Env child;
+            child.parent = &env;
+            child.define(handler->name ? handler->name : "",
+                         type_builtin(TYPE_ERROR));
+            check_stmt(handler->body, child);
             return type_any();
         }
         default:
