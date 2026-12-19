@@ -1,6 +1,8 @@
 #ifndef _SYMBOL_H_
 #define _SYMBOL_H_
 #include <cstdarg>
+#include <memory>
+#include <vector>
 #include "valuetype.h"
 extern int yylineno;
 void yyerror(const char *s, ...);
@@ -123,6 +125,23 @@ using type_arg_constraint_fn = bool (*)(
     std::string &error);
 void set_type_arg_constraint_checker(type_arg_constraint_fn checker);
 type_arg_constraint_fn type_arg_constraint_checker();
+
+/* Runtime resolution of type variables in `is` checks and generic literal
+ * construction.  Installed by the interpreter; null leaves the runtime type
+ * constant / type arguments unchanged. */
+using runtime_constraint_resolve_fn = const struct type_constraint *(*)(
+    const struct type_constraint *type, struct type_constraint &storage);
+using runtime_type_args_resolve_fn =
+    std::vector<std::shared_ptr<const struct type_constraint>> (*)(
+        const std::vector<std::shared_ptr<const struct type_constraint>>
+            &args);
+void set_runtime_type_resolvers(runtime_constraint_resolve_fn constraint_fn,
+                                runtime_type_args_resolve_fn args_fn);
+const struct type_constraint *runtime_resolve_constraint(
+    const struct type_constraint *type, struct type_constraint &storage);
+std::vector<std::shared_ptr<const struct type_constraint>>
+runtime_resolve_type_args(
+    const std::vector<std::shared_ptr<const struct type_constraint>> &args);
 
 /* Bits for the runtime member-kind prefilter on union constraints.  The
  * interpreter fills the mask from the member graph; the runtime only tests

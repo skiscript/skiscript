@@ -1,7 +1,5 @@
 #include "vm_executor.h"
 
-#include "typecheck_types.h"
-
 namespace ski {
 namespace vm_exec {
 
@@ -477,7 +475,7 @@ Executor::OpResult Executor::run_type_decl_op(Op op, const Instr &ins) {
                 }
                 std::vector<std::shared_ptr<const struct type_constraint>>
                     type_args =
-                        ski::typecheck::resolve_runtime_type_args(desc.type_args);
+                        runtime_resolve_type_args(desc.type_args);
                 value_t *result =
                     op == Op::NewStruct
                         ? build_struct_value(desc.source.c_str(),
@@ -702,8 +700,7 @@ Executor::OpResult Executor::run_switch_op(Op op, const Instr &ins) {
                 }
                 struct type_constraint runtime_resolved;
                 const type_constraint *effective =
-                    ski::typecheck::resolve_runtime_constraint(c->type,
-                                                               runtime_resolved);
+                    runtime_resolve_constraint(c->type, runtime_resolved);
                 bool matched =
                     type_constraint_matches(effective, value, true);
                 freeval(value);

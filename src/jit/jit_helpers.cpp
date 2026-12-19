@@ -7,7 +7,6 @@
 #include "control_runtime.h"
 #include "import_runtime.h"
 #include "eval_context.h"
-#include "typecheck_types.h"
 #include "gc.h"
 #include "gc_roots.h"
 #include "list_grow.h"
@@ -2440,8 +2439,8 @@ extern "C" SKI_JIT_SYSV value_t *ski_jit_is_type(
         return nullptr;
     }
     struct type_constraint runtime_resolved;
-    const type_constraint *effective = ski::typecheck::resolve_runtime_constraint(
-        type, runtime_resolved);
+    const type_constraint *effective =
+        runtime_resolve_constraint(type, runtime_resolved);
     const bool matched =
         type_constraint_matches(effective, value, true);
     freeval(value);

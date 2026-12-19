@@ -875,6 +875,8 @@ namespace {
 struct type_arg_constraint_installer {
     type_arg_constraint_installer() {
         set_type_arg_constraint_checker(&type_arg_satisfies_constraint);
+        set_runtime_type_resolvers(&resolve_runtime_constraint,
+                                   &resolve_runtime_type_args);
     }
 } g_type_arg_constraint_installer;
 

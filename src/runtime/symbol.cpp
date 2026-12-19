@@ -258,6 +258,8 @@ type_detail_validate_fn g_type_detail_validator = nullptr;
 type_detail_instance_fn g_type_detail_instance_matcher = nullptr;
 type_var_store_fn g_type_var_store_checker = nullptr;
 type_arg_constraint_fn g_type_arg_constraint_checker = nullptr;
+runtime_constraint_resolve_fn g_runtime_constraint_resolver = nullptr;
+runtime_type_args_resolve_fn g_runtime_type_args_resolver = nullptr;
 
 } // namespace
 
@@ -307,6 +309,27 @@ void set_type_arg_constraint_checker(type_arg_constraint_fn checker) {
 
 type_arg_constraint_fn type_arg_constraint_checker() {
     return g_type_arg_constraint_checker;
+}
+
+void set_runtime_type_resolvers(runtime_constraint_resolve_fn constraint_fn,
+                                runtime_type_args_resolve_fn args_fn) {
+    g_runtime_constraint_resolver = constraint_fn;
+    g_runtime_type_args_resolver = args_fn;
+}
+
+const struct type_constraint *runtime_resolve_constraint(
+    const struct type_constraint *type, struct type_constraint &storage) {
+    return g_runtime_constraint_resolver
+               ? g_runtime_constraint_resolver(type, storage)
+               : type;
+}
+
+std::vector<std::shared_ptr<const struct type_constraint>>
+runtime_resolve_type_args(
+    const std::vector<std::shared_ptr<const struct type_constraint>> &args) {
+    return g_runtime_type_args_resolver
+               ? g_runtime_type_args_resolver(args)
+               : args;
 }
 
 std::uint64_t type_value_member_mask(const struct value_t *value) {
