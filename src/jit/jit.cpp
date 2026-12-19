@@ -3691,11 +3691,7 @@ namespace {
 /* The A64 backend starts with the helper-call lowering of the common
  * instruction set; calls keep the generic invoke path and the remaining
  * opcodes fall back to the VM until they are ported. */
-bool can_compile_a64(const ski::bc::Proto &proto, bool top_level) {
-    /* Top-level chunks still crash on arm64; keep them on the VM path
-     * until the frame teardown is diagnosed. */
-    if (top_level)
-        return false;
+bool can_compile_a64(const ski::bc::Proto &proto) {
     for (size_t pc = 0; pc < proto.code.size(); ++pc) {
         const ski::bc::Instr &ins = proto.code[pc];
         switch (static_cast<ski::bc::Op>(ins.op)) {
@@ -3793,7 +3789,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                  bool pattern_frame) {
     if (!available() || !can_compile(proto, top_level, pattern_frame))
         return nullptr;
-    if (pattern_frame || !can_compile_a64(proto, top_level))
+    if (pattern_frame || !can_compile_a64(proto))
         return nullptr;
     if (proto.call_method_ic.size() < proto.code.size())
         proto.call_method_ic.resize(proto.code.size());
@@ -3875,8 +3871,9 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
         a.blr(x16);
     };
     /* asmjit rejects (and silently drops) out-of-range encodings: the
-     * LDR/STR signed imm9 only spans [-256, 255] and SUB imm12 only 4095, so
-     * larger frame offsets go through an address register. */
+     * LDR/STR signed imm9 only spans [-256, 255], SUB imm12 only 4095, and
+     * ADD has no negative immediate at all, so frame addresses must go
+     * through address_of() rather than add/sub with a raw offset. */
     auto address_of = [&](const Gp &reg, int off) {
         const uint64_t magnitude =
             static_cast<uint64_t>(-static_cast<int64_t>(off));
@@ -4133,9 +4130,9 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
             case ski::bc::Op::IterNew: {
                 const int value_depth = depth - 1;
                 const uint32_t desc_index = ins.a;
-                a.add(x0, x29,
-                      stack_off(static_cast<int>(proto.max_stack) +
-                                static_cast<int>(desc_index)));
+                address_of(
+                    x0, stack_off(static_cast<int>(proto.max_stack) +
+                                  static_cast<int>(desc_index)));
                 address_of(x1, iter_state_off(desc_index));
                 a.mov(x2, asmjit::imm(
                               fn_address(&proto.iters[desc_index])));
@@ -4150,9 +4147,9 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
             case ski::bc::Op::IterNext: {
                 const uint32_t desc_index = ins.a;
                 const ski::bc::IterDesc &desc = proto.iters[desc_index];
-                a.add(x0, x29,
-                      stack_off(static_cast<int>(proto.max_stack) +
-                                static_cast<int>(desc_index)));
+                address_of(
+                    x0, stack_off(static_cast<int>(proto.max_stack) +
+                                  static_cast<int>(desc_index)));
                 address_of(x1, iter_state_off(desc_index));
                 address_of(x2, slot_off(desc.key_slot));
                 if (desc.two_vars)
@@ -4168,9 +4165,9 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
             }
 
             case ski::bc::Op::IterEnd:
-                a.add(x0, x29,
-                      stack_off(static_cast<int>(proto.max_stack) +
-                                static_cast<int>(ins.a)));
+                address_of(
+                    x0, stack_off(static_cast<int>(proto.max_stack) +
+                                  static_cast<int>(ins.a)));
                 address_of(x1, iter_state_off(ins.a));
                 call_addr(fn_address(&ski_jit_iter_end));
                 break;
