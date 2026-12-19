@@ -1,6 +1,6 @@
 # 泛型运行时信息改进计划
 
-记录泛型系统“统一保留运行时类型信息”的方向与分阶段工作。状态：**规划**。
+记录泛型系统“统一保留运行时类型信息”的方向与分阶段工作。状态：**进行中**（G1 已完成）。
 相关文档：[`generic-reification-plan.md`](generic-reification-plan.md)、
 [`type-inference-plan.md`](type-inference-plan.md)。
 
@@ -39,10 +39,8 @@ Proto（跨线程）           完整类型文本、类型变量名、泛型参�
 ### 仍然丢弃
 
 ```text
-函数值本身                f[int] 求值后不携带 int
 部分未知的字面量          任一实参未知即整体擦除
 非 struct 目标的 ref      ref(list[int]) 句柄没有泛型类型表示
-方法级泛型实参            绑定方法值上不保留
 默认类型实参              运行时不可见
 泛型约束                  已保存，但绑定 T 时不做运行时校验
 JIT raw async helper      不读调用描述符（有意保留）
@@ -75,6 +73,12 @@ JIT raw async helper      不读调用描述符（有意保留）
 - `f[int]` 求值后保留实参，调用点优先使用值上的实参；
 - dup / free / 相等性 / 传输同步；
 - 验收：`let g = f[int]; g(1);` 与 `f[int](1);` 行为一致，且 `std.meta` 可读取。
+
+**已完成**：`func_value_t` / `method_value_t` 携带 `type_args`；`f[int]` 在 AST
+与 VM 中通过 `BIND_TYPE_ARGS`（复用 CallDesc）保留实参；调用点（AST 与
+`ski_vm_try_jit_call_impl`）在无显式实参时使用 callee 上的实参；
+dup / 相等性 / JIT 两后端同步；`std.meta.type_args` 可读取。线程传输方面
+独立函数值本就不允许跨线程，CallDesc 的实参已有序列化。
 
 ### G2：闭包捕获 TypeEnv 快照
 

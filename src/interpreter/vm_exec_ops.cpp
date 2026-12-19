@@ -845,6 +845,26 @@ Executor::OpResult Executor::run_function_op(Op op, const Instr &ins) {
                 return OpResult::Continue;
             }
 
+            case Op::BindTypeArgs: {
+                value_t *value = pop_checked();
+                if (!value)
+                    return OpResult::Abort;
+                if (ins.b < proto().call_descs.size()) {
+                    const ski::bc::CallDesc &desc =
+                        proto().call_descs[ins.b];
+                    if (!desc.type_args.empty()) {
+                        if (value->type == T_func)
+                            ((struct func_value_t *)value)->type_args =
+                                desc.type_args;
+                        else if (value->type == T_method)
+                            ((struct method_value_t *)value)->type_args =
+                                desc.type_args;
+                    }
+                }
+                push(value);
+                return OpResult::Continue;
+            }
+
             default:
                 return OpResult::Continue;
         }

@@ -1445,6 +1445,33 @@ struct value_t *typeinfo_type_args(const char *importer_source,
     } else if (is_ref_like_value(type_arg)) {
         value_instance = ref_value_instance(type_arg);
         value_def = ref_value_def(type_arg);
+    } else if (type_arg->type == T_func || type_arg->type == T_method) {
+        /* Function values keep the type arguments bound by `f[int]`. */
+        const std::vector<std::shared_ptr<const struct type_constraint>>
+            &bound = type_arg->type == T_func
+                         ? ((const struct func_value_t *)type_arg)->type_args
+                         : ((const struct method_value_t *)type_arg)->type_args;
+        if (!bound.empty()) {
+            std::vector<std::string> texts;
+            texts.reserve(bound.size());
+            for (const std::shared_ptr<const struct type_constraint> &arg :
+                 bound) {
+                if (!arg)
+                    texts.emplace_back();
+                else if (arg->display)
+                    texts.push_back(arg->display);
+                else
+                    texts.push_back(type_constraint_name(arg.get()));
+            }
+            return string_list_of(texts);
+        }
+        const std::shared_ptr<function_def> &def =
+            type_arg->type == T_func
+                ? ((const struct func_value_t *)type_arg)->def
+                : ((const struct method_value_t *)type_arg)->method;
+        if (def && def->code && !def->code->generic_params.empty())
+            return newnull();
+        return string_list_of({});
     }
     if (value_instance)
         return instance_texts(value_instance);

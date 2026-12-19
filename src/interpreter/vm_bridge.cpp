@@ -628,6 +628,20 @@ bool ski_vm_try_jit_call_impl(value_t *callee, value_t **args,
     if (!ski::jit::available() || !callee)
         return false;
 
+    /* A callee value may carry its own type arguments (`let g = f[int];
+     * g(...)`); the call site's win. */
+    if ((!type_args || type_args->empty()) && callee->type == T_func) {
+        const auto &bound = ((const struct func_value_t *)callee)->type_args;
+        if (!bound.empty())
+            type_args = &bound;
+    } else if ((!type_args || type_args->empty()) &&
+               callee->type == T_method) {
+        const auto &bound =
+            ((const struct method_value_t *)callee)->type_args;
+        if (!bound.empty())
+            type_args = &bound;
+    }
+
     ski::jit::thread_state ts;
     ts.ctx = &active_eval_context();
     ts.max_depth = ski_vm_max_depth();

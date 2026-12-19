@@ -13,6 +13,34 @@
 #include <utility>
 #include <vector>
 
+namespace {
+
+/* Type arguments attached to function/method values: compare by identity
+ * first, then by the interned display text.  Constraints without display
+ * text only compare equal when they are the same object. */
+bool type_args_equal(
+    const std::vector<std::shared_ptr<const struct type_constraint>> &a,
+    const std::vector<std::shared_ptr<const struct type_constraint>> &b) {
+    if (a.size() != b.size())
+        return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i] == b[i])
+            continue;
+        if (!a[i] || !b[i])
+            return false;
+        const char *da = a[i]->display;
+        const char *db = b[i]->display;
+        if (da && db && std::strcmp(da, db) == 0)
+            continue;
+        if (std::strcmp(type_constraint_name(a[i].get()),
+                        type_constraint_name(b[i].get())) != 0)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
 bool is_numeric(const struct value_t *v) {
     return v && (v->type == T_int || v->type == T_float ||
                  v->type == T_byte);
@@ -429,7 +457,8 @@ bool value_equals(struct value_t *a, struct value_t *b) {
         case T_func: {
             struct func_value_t *fa = (struct func_value_t *)a;
             struct func_value_t *fb = (struct func_value_t *)b;
-            return fa->def == fb->def;
+            return fa->def == fb->def &&
+                   type_args_equal(fa->type_args, fb->type_args);
         }
         case T_builtin:
             return ((struct builtin_value_t *)a)->functype ==
@@ -570,6 +599,8 @@ bool value_equals(struct value_t *a, struct value_t *b) {
             struct method_value_t *ma = (struct method_value_t *)a;
             struct method_value_t *mb = (struct method_value_t *)b;
             if (ma->method != mb->method)
+                return false;
+            if (!type_args_equal(ma->type_args, mb->type_args))
                 return false;
             if (ma->receiver == mb->receiver)
                 return true;

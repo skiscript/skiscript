@@ -262,6 +262,12 @@ bool effect_for(const Proto &proto, const Instr &ins, size_t pc,
             need(1);
             stack(1, 1);
             break;
+        case Op::BindTypeArgs:
+            if (ins.b >= proto.call_descs.size())
+                return fail(error, "BIND_TYPE_ARGS descriptor out of range");
+            need(1);
+            stack(1, 1);
+            break;
         case Op::DefineSlot:
             if (!check_slot(proto, ins.b, pc, error))
                 return false;

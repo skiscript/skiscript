@@ -35,6 +35,21 @@ Executor::OpResult Executor::run_call_op(Op op, const Instr &ins, value_t *&cont
                     free_args(args, argc);
                     return OpResult::Abort;
                 }
+                /* A callee value may carry its own type arguments
+                 * (`let g = f[int]; g(...)`); the call site's win. */
+                if ((!type_args || type_args->empty()) &&
+                    callee->type == T_func) {
+                    const auto &bound =
+                        ((const struct func_value_t *)callee)->type_args;
+                    if (!bound.empty())
+                        type_args = &bound;
+                } else if ((!type_args || type_args->empty()) &&
+                           callee->type == T_method) {
+                    const auto &bound =
+                        ((const struct method_value_t *)callee)->type_args;
+                    if (!bound.empty())
+                        type_args = &bound;
+                }
                 if (ins.flags & 4) {
                     std::vector<value_t *> owned(args, args + argc);
                     value_t *result =

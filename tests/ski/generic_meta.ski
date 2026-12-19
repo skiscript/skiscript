@@ -87,4 +87,17 @@ ts_test("meta type_info accepts descriptors", func() {
   ts_eq(std.meta.type_params({"a": 1}), ["K", "V"]);
 });
 
+func meta_bound_identity[T any](x: T): T { return x; }
+
+ts_test("function value keeps type args", func() {
+  let bound = meta_bound_identity[int];
+  ts_eq(std.meta.type_args(bound), ["int"]);
+  ts_eq(bound(41) + 1, 42);
+});
+
+ts_test("function value type args equality", func() {
+  ts_eq(meta_bound_identity[int] == meta_bound_identity[int], true);
+  ts_eq(meta_bound_identity[int] == meta_bound_identity[string], false);
+});
+
 ts_finish();

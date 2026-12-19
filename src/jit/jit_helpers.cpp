@@ -1716,6 +1716,18 @@ extern "C" SKI_JIT_SYSV value_t *ski_jit_bind_func(
     return newnull();
 }
 
+extern "C" SKI_JIT_SYSV value_t *ski_jit_bind_type_args(
+    value_t *value,
+    const std::vector<std::shared_ptr<const struct type_constraint>> *args) {
+    if (!value || !args || args->empty())
+        return value;
+    if (value->type == T_func)
+        ((struct func_value_t *)value)->type_args = *args;
+    else if (value->type == T_method)
+        ((struct method_value_t *)value)->type_args = *args;
+    return value;
+}
+
 extern "C" SKI_JIT_SYSV value_t *ski_jit_import(
     const ski::bc::Proto *proto, uint32_t index, value_t **slots,
     uint32_t slot_index, uint64_t packed_loc) {

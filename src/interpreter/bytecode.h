@@ -149,6 +149,9 @@ enum class Op : uint8_t {
 
     Closure,
     BindFunc,
+    /* Attach the type arguments of call descriptor `b` to the function
+     * value on top of the stack (`f[int]` as a value). */
+    BindTypeArgs,
 
     CallSpread,
 

@@ -137,6 +137,8 @@ struct method_value_t {
     /* Owned receiver snapshot. */
     value_t *receiver;
     std::shared_ptr<function_def> method;
+    /* Type arguments bound to a generic method value. */
+    std::vector<std::shared_ptr<const struct type_constraint>> type_args;
 };
 
 struct enum_value_t {

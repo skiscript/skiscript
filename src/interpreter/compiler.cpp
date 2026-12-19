@@ -2191,8 +2191,16 @@ struct Compiler {
                 return;
 
             case 'G': {
-                if (((struct index_node *)node)->generic_function_value) {
+                struct index_node *generic = (struct index_node *)node;
+                if (generic->generic_function_value) {
                     compile(node->l);
+                    /* Keep the type arguments on the function value so a
+                     * stored `f[int]` still knows them at call time. */
+                    if (generic->type_args) {
+                        uint32_t desc = add_call_desc(
+                            {}, collect_type_args(generic->type_args));
+                        emit(Op::BindTypeArgs, 0, 0, desc, loc_of(node));
+                    }
                     return;
                 }
                 /*

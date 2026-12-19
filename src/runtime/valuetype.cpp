@@ -437,13 +437,15 @@ struct value_t *newnull() {
 struct value_t *newfuncval(
     std::shared_ptr<function_code> code,
     std::shared_ptr<struct scope_t> closure,
-    std::vector<std::shared_ptr<struct upvalue_cell>> upvalues) {
+    std::vector<std::shared_ptr<struct upvalue_cell>> upvalues,
+    std::vector<std::shared_ptr<const struct type_constraint>> type_args) {
     struct func_value_t *v = alloc_func_value();
     v->type = T_func;
     v->def = std::make_shared<function_def>();
     v->def->code = code;
     v->def->closure = closure;
     v->def->upvalues = std::move(upvalues);
+    v->type_args = std::move(type_args);
     return (struct value_t *)v;
 }
 
@@ -957,6 +959,7 @@ struct value_t *dupval(struct value_t *v) {
             struct func_value_t *dst = alloc_func_value();
             dst->type = T_func;
             dst->def = src->def;
+            dst->type_args = src->type_args;
             return (struct value_t *)dst;
         }
         case T_builtin:
@@ -1035,6 +1038,7 @@ struct value_t *dupval(struct value_t *v) {
             dst->type = T_method;
             dst->receiver = src->receiver ? dupval(src->receiver) : NULL;
             dst->method = src->method;
+            dst->type_args = src->type_args;
             return (struct value_t *)dst;
         }
         case T_null:

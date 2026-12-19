@@ -141,6 +141,9 @@ SKI_JIT_SYSV value_t *ski_jit_bind_func(ski::jit::thread_state *ts,
                                             const ski::bc::Proto *proto,
                                             uint32_t name_index, int exported,
                                             uint64_t loc);
+SKI_JIT_SYSV value_t *ski_jit_bind_type_args(
+    value_t *value,
+    const std::vector<std::shared_ptr<const struct type_constraint>> *args);
 SKI_JIT_SYSV value_t *ski_jit_import(const ski::bc::Proto *proto,
                                          uint32_t index, value_t **slots,
                                          uint32_t slot_index, uint64_t loc);
@@ -778,6 +781,10 @@ bool can_compile(const ski::bc::Proto &proto, bool top_level,
                         ski::bc::ConstantKind::Function ||
                     !proto.consts[ins.b].function)
                     return reject("closure constant");
+                break;
+            case ski::bc::Op::BindTypeArgs:
+                if (ins.b >= proto.call_descs.size())
+                    return reject("bind type args descriptor");
                 break;
             case ski::bc::Op::LoadSlot:
             case ski::bc::Op::StoreSlot:
@@ -3135,6 +3142,23 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 break;
             }
 
+            case ski::bc::Op::BindTypeArgs: {
+                const int value_depth = depth - 1;
+                a.mov(asmjit::x86::rdi,
+                      asmjit::x86::qword_ptr(asmjit::x86::rbp,
+                                             stack_off(value_depth)));
+                a.mov(asmjit::x86::rsi,
+                      asmjit::imm(fn_address(
+                          &proto.call_descs[ins.b].type_args)));
+                call_addr(fn_address(&ski_jit_bind_type_args));
+                a.mov(asmjit::x86::qword_ptr(asmjit::x86::rbp,
+                                             stack_off(value_depth)),
+                      asmjit::x86::rax);
+                a.test(asmjit::x86::rax, asmjit::x86::rax);
+                a.jz(abort_label);
+                break;
+            }
+
             case ski::bc::Op::Import: {
                 a.mov(asmjit::x86::rdi,
                       asmjit::imm(fn_address(&proto)));
@@ -3773,6 +3797,7 @@ bool can_compile_a64(const ski::bc::Proto &proto) {
                 break;
             case ski::bc::Op::Closure:
             case ski::bc::Op::BindFunc:
+            case ski::bc::Op::BindTypeArgs:
             case ski::bc::Op::BindName:
             case ski::bc::Op::Import:
             case ski::bc::Op::RuntimeError:
@@ -4958,6 +4983,17 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                 call_addr(fn_address(&ski_jit_bind_name));
                 clear_slot(value_depth);
                 a.cbz(w0, abort_label);
+                break;
+            }
+
+            case ski::bc::Op::BindTypeArgs: {
+                const int value_depth = depth - 1;
+                value_load(x0, value_depth);
+                a.mov(x1, asmjit::imm(
+                              fn_address(&proto.call_descs[ins.b].type_args)));
+                call_addr(fn_address(&ski_jit_bind_type_args));
+                value_store(value_depth, x0);
+                check_abort(x0);
                 break;
             }
 

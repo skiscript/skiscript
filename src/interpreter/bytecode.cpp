@@ -106,6 +106,7 @@ const char *op_name(Op op) {
         case Op::DeclareImpl: return "DECLARE_IMPL";
         case Op::Closure: return "CLOSURE";
         case Op::BindFunc: return "BIND_FUNC";
+        case Op::BindTypeArgs: return "BIND_TYPE_ARGS";
         case Op::CallSpread: return "CALL_SPREAD";
         case Op::DeclarePackage: return "DECLARE_PACKAGE";
         case Op::Import: return "IMPORT";

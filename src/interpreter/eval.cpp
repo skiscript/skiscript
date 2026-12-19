@@ -360,6 +360,20 @@ call_type_args explicit_type_args_of(const struct ufncall *call) {
     return out;
 }
 
+/* Call-site type arguments, falling back to the ones bound on the callee
+ * function value (`let g = f[int]; g(...)`). */
+call_type_args type_args_for_call(const struct ufncall *call,
+                                  const struct value_t *callee) {
+    call_type_args out = explicit_type_args_of(call);
+    if (!out.empty() || !callee)
+        return out;
+    if (callee->type == T_func)
+        out = ((const struct func_value_t *)callee)->type_args;
+    else if (callee->type == T_method)
+        out = ((const struct method_value_t *)callee)->type_args;
+    return out;
+}
+
 } // namespace
 
 struct value_t *eval(struct ast *a) {
@@ -1984,8 +1998,29 @@ struct value_t *eval(struct ast *a) {
         }
 
         case 'G': {
-            if (((struct index_node *)a)->generic_function_value) {
+            struct index_node *generic = (struct index_node *)a;
+            if (generic->generic_function_value) {
                 ret = eval(a->l);
+                if (ret && generic->type_args &&
+                    (ret->type == T_func || ret->type == T_method)) {
+                    call_type_args type_args;
+                    for (struct generic_type_arg *arg = generic->type_args;
+                         arg; arg = arg->next) {
+                        if (arg->type)
+                            type_args.push_back(
+                                std::make_shared<
+                                    const struct type_constraint>(
+                                    *arg->type));
+                    }
+                    if (!type_args.empty()) {
+                        if (ret->type == T_func)
+                            ((struct func_value_t *)ret)->type_args =
+                                std::move(type_args);
+                        else
+                            ((struct method_value_t *)ret)->type_args =
+                                std::move(type_args);
+                    }
+                }
                 break;
             }
             struct value_t *fast = NULL;
@@ -2118,7 +2153,7 @@ struct value_t *eval(struct ast *a) {
                 struct value_t *callee = eval(call->callee);
                 if (callee) {
                     value_release_guard callee_guard(callee);
-                    call_type_args type_args = explicit_type_args_of(call);
+                    call_type_args type_args = type_args_for_call(call, callee);
                     ret = raw_async_value(
                         callee, call->args,
                         type_args.empty() ? nullptr : &type_args);
@@ -2129,7 +2164,7 @@ struct value_t *eval(struct ast *a) {
                 struct value_t *callee = eval(call->callee);
                 if (callee) {
                     value_release_guard callee_guard(callee);
-                    call_type_args type_args = explicit_type_args_of(call);
+                    call_type_args type_args = type_args_for_call(call, callee);
                     ret = launch_value(
                         callee, call->args, call->awaited != 0,
                         type_args.empty() ? nullptr : &type_args);
@@ -2360,8 +2395,10 @@ struct value_t *eval(struct ast *a) {
             if (callee) {
                 value_release_guard callee_guard(callee);
                 /* Explicit type arguments of `f[int](...)` are erased from
-                 * the callee expression; forward them to the call frame. */
-                call_type_args explicit_args = explicit_type_args_of(call);
+                 * the callee expression; forward them to the call frame,
+                 * including ones bound on the callee value. */
+                call_type_args explicit_args =
+                    type_args_for_call(call, callee);
                 ret = callvalue(callee, call->args,
                                 explicit_args.empty() ? nullptr
                                                       : &explicit_args);

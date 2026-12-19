@@ -421,6 +421,9 @@ struct dict_value_t {
 struct func_value_t {
     enum val_type type;
     std::shared_ptr<function_def> def;
+    /* Type arguments bound to a generic function value, e.g. `f[int]`.
+     * Empty when erased. */
+    std::vector<std::shared_ptr<const struct type_constraint>> type_args;
     /* Free-list link used only while the object is pooled. */
     struct func_value_t *next = nullptr;
 };
@@ -581,7 +584,8 @@ struct value_t *newnull();
 struct value_t *newfuncval(
     std::shared_ptr<function_code> code,
     std::shared_ptr<struct scope_t> closure,
-    std::vector<std::shared_ptr<struct upvalue_cell>> upvalues = {});
+    std::vector<std::shared_ptr<struct upvalue_cell>> upvalues = {},
+    std::vector<std::shared_ptr<const struct type_constraint>> type_args = {});
 void free_function_code(struct function_code *code);
 struct value_t *dupval(struct value_t *v);
 
