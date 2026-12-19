@@ -202,6 +202,10 @@ bool validate_type_env_bindings(eval_context &context, std::size_t mark,
         const type_env_binding &binding = context.type_env_bindings[i];
         if (!binding.name || !binding.type)
             continue;
+        /* Erased arguments can never be rejected; skip before building the
+         * constraint cache key. */
+        if (binding.type->kind == TYPE_ANY)
+            continue;
         std::string constraint;
         if (code)
             constraint = declared_constraint(code->generic_params,
