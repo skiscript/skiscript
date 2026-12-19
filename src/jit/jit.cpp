@@ -3691,7 +3691,11 @@ namespace {
 /* The A64 backend starts with the helper-call lowering of the common
  * instruction set; calls keep the generic invoke path and the remaining
  * opcodes fall back to the VM until they are ported. */
-bool can_compile_a64(const ski::bc::Proto &proto) {
+bool can_compile_a64(const ski::bc::Proto &proto, bool top_level) {
+    /* Top-level chunks still crash on arm64; keep them on the VM path
+     * until the frame teardown is diagnosed. */
+    if (top_level)
+        return false;
     for (size_t pc = 0; pc < proto.code.size(); ++pc) {
         const ski::bc::Instr &ins = proto.code[pc];
         switch (static_cast<ski::bc::Op>(ins.op)) {
@@ -3789,7 +3793,7 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
                  bool pattern_frame) {
     if (!available() || !can_compile(proto, top_level, pattern_frame))
         return nullptr;
-    if (pattern_frame || !can_compile_a64(proto))
+    if (pattern_frame || !can_compile_a64(proto, top_level))
         return nullptr;
     if (proto.call_method_ic.size() < proto.code.size())
         proto.call_method_ic.resize(proto.code.size());
