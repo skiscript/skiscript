@@ -73,6 +73,17 @@ bool scalar_implicit_conversion(const TypeNode *actual,
  * target snapshot at the store boundary. */
 bool ref_unwrap_matches(const TypeNode *actual, const TypeNode *expected);
 bool needs_static_check(const TypeNode *type);
+
+/* How a value of static type `actual` may be stored into `expected`:
+ *   Same     - contained (match / subtyping),
+ *   Convert  - implicit conversion at the boundary,
+ *   Unwrap   - implicit ref unwrapping (store boundaries only),
+ *   Mismatch - definitely rejected,
+ *   Unknown  - cannot be decided statically; the runtime is the authority. */
+enum class StoreRelation { Same, Convert, Unwrap, Mismatch, Unknown };
+StoreRelation type_store_relation(const TypeNode *actual,
+                                  const TypeNode *expected,
+                                  bool allow_unwrap = true);
 const TypeNode *join_types(const TypeNode *a, const TypeNode *b);
 
 /* Flatten a union, drop duplicates and members accepted by a more general

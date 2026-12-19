@@ -387,6 +387,48 @@ bool ref_unwrap_matches(const TypeNode *actual, const TypeNode *expected) {
            scalar_implicit_conversion(inner, expected);
 }
 
+StoreRelation type_store_relation(const TypeNode *actual,
+                                  const TypeNode *expected,
+                                  bool allow_unwrap) {
+    if (!expected || expected->kind == TYPE_ANY)
+        return StoreRelation::Same;
+    if (!actual)
+        return StoreRelation::Unknown;
+    if (actual->kind == TYPE_ANY || actual->kind == TYPE_VAR ||
+        type_contains_vars(actual))
+        return StoreRelation::Unknown;
+    /* A null-typed slot is effectively dynamic (extras rely on
+     * `let cache = null;` then assigning a real value): the runtime
+     * decides what it accepts. */
+    if (expected->kind == TYPE_NULL)
+        return StoreRelation::Unknown;
+    const MatchResult matched = match_type(actual, expected);
+    if (matched == MatchResult::Ok)
+        return StoreRelation::Same;
+    if (scalar_implicit_conversion(actual, expected))
+        return StoreRelation::Convert;
+    if (allow_unwrap && ref_unwrap_matches(actual, expected))
+        return StoreRelation::Unwrap;
+    if (matched == MatchResult::Unknown)
+        return StoreRelation::Unknown;
+    /* `number` is an open numeric supertype: the runtime narrows it. */
+    if (actual->kind == TYPE_NUMBER &&
+        (expected->kind == TYPE_INT || expected->kind == TYPE_FLOAT ||
+         expected->kind == TYPE_BYTE || expected->kind == TYPE_CHAR))
+        return StoreRelation::Unknown;
+    /* A widened union may still hold an acceptable value. */
+    if (actual->kind == TYPE_UNION) {
+        for (const TypeNode *member : actual->args) {
+            if (!member)
+                continue;
+            if (type_store_relation(member, expected, allow_unwrap) !=
+                StoreRelation::Mismatch)
+                return StoreRelation::Unknown;
+        }
+    }
+    return StoreRelation::Mismatch;
+}
+
 namespace {
 
 /* Runtime side of the union unwrap rule.  Mirrors ref_unwrap_matches:

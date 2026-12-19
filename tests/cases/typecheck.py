@@ -30,6 +30,15 @@ def run_cases():
           'xs[0] = "a";\n',
           stderr="type error: expected int, got string")
 
+    check("scalar store rejects impossible conversion",
+          'let x: int = "0";\n',
+          stderr="type error: expected int, got string")
+
+    check("scalar assignment rejects impossible conversion",
+          "let x: int = 1;\n"
+          'x = "0";\n',
+          stderr="type error: expected int, got string")
+
     check("generic list append error",
           "import std;\n"
           "let xs: list[int] = [1];\n"

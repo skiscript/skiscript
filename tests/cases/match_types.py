@@ -121,7 +121,7 @@ def run_cases():
           stderr="field n of E.A is required")
     check("enum field type mismatch",
           'enum E { A { n: int; }; }\nE.A { n: "x" }\n',
-          stderr="field n of E.A expects int, got string")
+          stderr="type error: expected int, got string")
     check("enum variant repeated",
           'enum E { A; A; }\n', stderr="enum variant repeated A")
     check("enum empty payload rejected",
@@ -441,9 +441,9 @@ def run_cases():
     check("char needs byte() for byte target",
           "let b: byte = 'A';\n", stderr="expected byte, got char")
     check("float needs int() for int target",
-          "let i: int = 1.5;\n", stderr="expects int, got float")
+          "let i: int = 1.5;\n", stderr="type error: expected int, got float")
     check("int needs char() for char target",
-          "let c: char = 65;\n", stderr="expects char, got int")
+          "let c: char = 65;\n", stderr="type error: expected char, got int")
     check("char explicit negative range error",
           "char(-1)\n", stderr="char() codepoint out of range")
     check("char explicit high range error",

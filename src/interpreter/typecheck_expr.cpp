@@ -168,8 +168,40 @@ static bool store_conversion_target(const TypeNode *expected) {
 bool ref_unwrap_matches(const TypeNode *actual, const TypeNode *expected);
 
 bool Checker::warn_or_error(const TypeNode *actual, const TypeNode *expected, int line, int column, bool explicit_cast, bool force_element, bool allow_implicit_ref, bool ref_unwrap){
-    if (!force_element && !needs_static_check(expected))
+    if (!expected || expected->kind == TYPE_ANY)
         return true;
+    if (!force_element && !needs_static_check(expected)) {
+        /*
+         * This boundary is validated by the runtime, but a value that can
+         * never be implicitly converted is a definite error: report it
+         * statically instead of waiting for the store.  Anything uncertain
+         * stays deferred - the runtime remains the authority.
+         */
+        if (scalar_implicit_conversion(actual, expected))
+            return true;
+        if (ref_unwrap && ref_unwrap_matches(actual, expected))
+            return true;
+        if (allow_implicit_ref && !explicit_cast &&
+            expected->kind == TYPE_REF && actual &&
+            actual->kind != TYPE_REF && actual->kind != TYPE_WEAK) {
+            const TypeNode *inner = type_element(expected, 0);
+            if (inner &&
+                (scalar_implicit_conversion(actual, inner) ||
+                 match_type(actual, inner) == MatchResult::Ok))
+                return true;
+        }
+        if (actual && actual->kind == TYPE_ANY &&
+            store_conversion_target(expected))
+            return true;
+        if (type_store_relation(actual, expected, ref_unwrap) !=
+            StoreRelation::Mismatch)
+            return true;
+        std::string message =
+            std::string("expected ") + type_display(expected) + ", got " +
+            type_display(actual);
+        report_error(line, column, message.c_str());
+        return false;
+    }
     if (!expected || expected->kind == TYPE_ANY)
         return true;
     if (scalar_implicit_conversion(actual, expected))
@@ -249,12 +281,7 @@ bool Checker::check_return_expr(struct ast *expr, const TypeNode *expected, Env 
 
     const TypeNode *actual =
         expr ? infer(expr, env) : type_builtin(TYPE_NULL);
-    if (scalar_implicit_conversion(actual, expected))
-        return true;
-    if (ref_unwrap_matches(actual, expected))
-        return true;
-    MatchResult result = match_type(actual, expected);
-    if (result != MatchResult::Mismatch)
+    if (type_store_relation(actual, expected) != StoreRelation::Mismatch)
         return true;
 
     char message[512];
@@ -406,6 +433,18 @@ bool Checker::check_expr_impl(struct ast *expr, const TypeNode *expected, Env &e
                 return warn_or_error(actual, expected, expr->line,
                                      expr->column, explicit_cast, true);
             }
+        }
+        /* This boundary is validated by the runtime, but a value that can
+         * never be implicitly converted is a definite error: report it
+         * statically instead of waiting for the store.  Anything uncertain
+         * stays deferred - the runtime remains the authority. */
+        if (type_store_relation(actual, expected, ref_unwrap) ==
+            StoreRelation::Mismatch) {
+            char message[512];
+            std::snprintf(message, sizeof(message), "expected %s, got %s",
+                          type_display(expected), type_display(actual));
+            report_error(expr->line, expr->column, message);
+            return false;
         }
         return true;
     }

@@ -396,7 +396,7 @@ def run_cases():
 
     check("for in without let infers element type",
           "for x in [1, 2] { let y: string = x; }\n",
-          stderr="variable y expects string, got int")
+          stderr="type error: expected string, got int")
     check("for in without let requires block",
           "let xs = [1, 2];\nfor x in xs std.console.write_line(x);\n",
           stderr="syntax error")
@@ -801,7 +801,7 @@ def run_cases():
           stderr="without default cannot follow")
     check("default parameter type mismatch",
           'func f(x: int = "a") { return x; }\nf();\n',
-          stderr="parameter x default expects int, got string")
+          stderr="type error: expected int, got string")
     check("default parameter too few",
           'func f(a, b = a + 1) { return b; }\nf();\n',
           stderr="expects at least 1 argument(s)")

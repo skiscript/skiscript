@@ -55,7 +55,7 @@ def run_cases():
         "  @bad\n"
         "  func m(self) { return 1; }\n"
         "}\n",
-        stderr="expects callable, got int",
+        stderr="expected callable, got int",
     )
 
     check(
@@ -314,7 +314,7 @@ def run_cases():
         "  @bad\n"
         "  func get(self) { return self.x; }\n"
         "}\n",
-        stderr="expects callable, got int",
+        stderr="expected callable, got int",
     )
 
     check(
@@ -326,7 +326,7 @@ def run_cases():
         "  @adec\n"
         "  func get(self) { return self.x; }\n"
         "}\n",
-        stderr="expects callable, got task",
+        stderr="expected callable, got task",
     )
 
     check(
