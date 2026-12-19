@@ -66,6 +66,42 @@ const char *string_literal_value(const struct ast *node) {
     return ((const struct string_value_t *)value)->value;
 }
 
+/* Element shape required by a destructuring loop such as
+ * `for (k, v) in xs`, or null when the body is not a tuple pattern over the
+ * loop variable. */
+const TypeNode *pattern_loop_element(const struct forinloop *loop) {
+    if (!loop || !loop->name || !loop->body ||
+        loop->body->nodetype != 'X')
+        return nullptr;
+    const struct ast *sequence = ((const struct nscope *)loop->body)->ast;
+    if (!sequence || sequence->nodetype != 'L')
+        return nullptr;
+    const struct ast *statement = sequence->l;
+    if (!statement || statement->nodetype != NODE_DESTRUCTURE)
+        return nullptr;
+    const struct destructure_node *destructure =
+        (const struct destructure_node *)statement;
+    if (!destructure->value || destructure->value->nodetype != 'N')
+        return nullptr;
+    const char *value_name = ((const struct symref *)destructure->value)->name;
+    if (!value_name || std::strcmp(value_name, loop->name) != 0)
+        return nullptr;
+    if (!destructure->pattern ||
+        destructure->pattern->nodetype != NODE_PATTERN_TUPLE)
+        return nullptr;
+    const struct pattern_node *pattern =
+        (const struct pattern_node *)destructure->pattern;
+    std::size_t count = 0;
+    for (const struct pattern_node *item =
+             (const struct pattern_node *)pattern->items;
+         item; item = (const struct pattern_node *)item->next)
+        ++count;
+    if (count == 0)
+        return nullptr;
+    std::vector<const TypeNode *> args(count, type_any());
+    return type_container(TYPE_TUPLE, args);
+}
+
 /* Combine two constraints.  The result must be accepted by both use
  * sites; when neither type accepts the other we fall back to `any`
  * rather than inventing an intersection the checker cannot consume. */
@@ -118,7 +154,8 @@ void scan_param_constraints(
         return;
 
     std::unordered_map<std::string, int> uses;
-    std::unordered_map<std::string, int> iterable_uses;
+    std::unordered_map<std::string, std::vector<const TypeNode *>>
+        iterable_uses;
     std::unordered_map<std::string, int> pow_base_uses;
     std::unordered_map<std::string, int> pow_exponent_uses;
     std::unordered_map<std::string, int> index_uses;
@@ -142,13 +179,20 @@ void scan_param_constraints(
             } else if (node->nodetype == 'F') {
                 const struct forinloop *loop =
                     (const struct forinloop *)node;
-                /* Two-variable loops destructure the element; without a
-                 * known element type the constraint would be too coarse. */
-                if (loop->value_name)
-                    return ski::ast_analysis::AstWalkAction::Continue;
                 const char *name = symref_name(loop->iterable);
-                if (name && params.count(name))
-                    ++iterable_uses[name];
+                if (name && params.count(name)) {
+                    /* The element shape comes from the binding form: plain
+                     * name, `(k, v)` destructuring or an explicit pair. */
+                    const TypeNode *element = type_any();
+                    if (loop->value_name) {
+                        element = type_container(
+                            TYPE_PAIR, {type_any(), type_any()});
+                    } else if (const TypeNode *pattern =
+                                   pattern_loop_element(loop)) {
+                        element = pattern;
+                    }
+                    iterable_uses[name].push_back(element);
+                }
             } else if (node->nodetype == 'C') {
                 const struct ufncall *call =
                     (const struct ufncall *)node;
@@ -255,10 +299,9 @@ void scan_param_constraints(
      * parameter and the protocol exists in this program. */
     auto finish = [&](const std::unordered_map<std::string, int> &tracked,
                       const char *source, const char *protocol,
-                      std::size_t arg_count) {
+                      const std::vector<const TypeNode *> &args) {
         if (!protocol_visible(source, protocol))
             return;
-        const std::vector<const TypeNode *> args(arg_count, type_any());
         for (const auto &entry : tracked) {
             if (uses[entry.first] != entry.second)
                 continue;
@@ -266,17 +309,34 @@ void scan_param_constraints(
                    type_named_generic(source, protocol, args));
         }
     };
-    finish(iterable_uses, "std.traits", "Iterable", 1);
-    finish(pow_base_uses, "std.ops", "Pow", 2);
-    finish(pow_exponent_uses, "std.ops", "ReversePow", 2);
-    finish(index_uses, "std.ops", "Indexable", 2);
-    finish(mutable_index_uses, "std.ops", "MutableIndexable", 3);
-    finish(bitand_uses, "std.ops", "BitAnd", 2);
-    finish(bitor_uses, "std.ops", "BitOr", 2);
-    finish(bitxor_uses, "std.ops", "BitXor", 2);
-    finish(shl_uses, "std.ops", "Shl", 2);
-    finish(shr_uses, "std.ops", "Shr", 2);
-    finish(ushr_uses, "std.ops", "Ushr", 2);
+    for (const auto &entry : iterable_uses) {
+        if (uses[entry.first] != static_cast<int>(entry.second.size()))
+            continue;
+        const TypeNode *element = entry.second.front();
+        bool same = true;
+        for (const TypeNode *item : entry.second) {
+            if (item != element) {
+                same = false;
+                break;
+            }
+        }
+        if (!same)
+            continue;
+        record(entry.first, type_named_generic(
+                                "std.traits", "Iterable", {element}));
+    }
+    finish(pow_base_uses, "std.ops", "Pow", {type_any(), type_any()});
+    finish(pow_exponent_uses, "std.ops", "ReversePow",
+           {type_any(), type_any()});
+    finish(index_uses, "std.ops", "Indexable", {type_any(), type_any()});
+    finish(mutable_index_uses, "std.ops", "MutableIndexable",
+           {type_any(), type_any(), type_any()});
+    finish(bitand_uses, "std.ops", "BitAnd", {type_any(), type_any()});
+    finish(bitor_uses, "std.ops", "BitOr", {type_any(), type_any()});
+    finish(bitxor_uses, "std.ops", "BitXor", {type_any(), type_any()});
+    finish(shl_uses, "std.ops", "Shl", {type_any(), type_any()});
+    finish(shr_uses, "std.ops", "Shr", {type_any(), type_any()});
+    finish(ushr_uses, "std.ops", "Ushr", {type_any(), type_any()});
     for (const auto &entry : method_uses) {
         if (uses[entry.first] != static_cast<int>(entry.second.size()))
             continue;

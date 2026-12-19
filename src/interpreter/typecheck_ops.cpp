@@ -356,6 +356,20 @@ const TypeNode *Checker::rewrite_comparison_call(struct ast *expr, Env &env, con
 }
 
 void Checker::rewrite_iterable_call(struct forinloop *f){
+    /* The body can be checked twice (check pass plus return inference);
+     * keep the rewrite idempotent. */
+    if (f->iterable && f->iterable->nodetype == 'C') {
+        struct ufncall *existing = (struct ufncall *)f->iterable;
+        if (existing->callee && existing->callee->nodetype == 'j' &&
+            existing->callee->r && existing->callee->r->nodetype == 'V') {
+            const struct value_t *name = ((const struct val *)
+                existing->callee->r)->val;
+            if (name && name->type == T_string &&
+                std::strcmp(((const struct string_value_t *)name)->value,
+                            "iter") == 0)
+                return;
+        }
+    }
     struct ast *member = newast('j', f->iterable, newstr("iter"));
     member->line = f->line;
     member->column = f->column;

@@ -45,7 +45,19 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
                 (struct destructure_node *)stmt;
             bool fixed = expr_fixed(d->value, env);
             const TypeNode *value_type = infer(d->value, env);
-            bind_pattern_types(d->pattern, value_type, env, fixed);
+            /* A loop pattern destructures an element whose type may be
+             * unknown on the inference re-check; let the runtime verify it
+             * instead of rejecting the pattern. */
+            bool loop_pattern = false;
+            if (d->value && d->value->nodetype == 'N') {
+                const char *name = ((struct symref *)d->value)->name;
+                loop_pattern =
+                    name &&
+                    (std::strncmp(name, "#forpat", 7) == 0 ||
+                     std::strncmp(name, "#forpair", 8) == 0);
+            }
+            bind_pattern_types(d->pattern, value_type, env, fixed,
+                               loop_pattern);
             return true;
         }
         case '=': {
@@ -214,7 +226,9 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
                 }
                 if (!user_iterable &&
                     (iterable_source->kind == TYPE_ANY ||
-                     iterable_source->kind == TYPE_VAR)) {
+                     iterable_source->kind == TYPE_VAR ||
+                     element->kind == TYPE_ANY ||
+                     element->kind == TYPE_VAR)) {
                     child.define(f->name ? f->name : "",
                                  type_any(), fixed);
                     child.define(f->value_name, type_any(), fixed);
