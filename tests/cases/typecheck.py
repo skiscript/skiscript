@@ -1345,6 +1345,34 @@ def run_cases():
           "}\n",
           stderr="type error: expected string, got int")
 
+    check("default parameter value infers the parameter type",
+          "func takes_string(v: string) {}\n"
+          "func f(x = 1) { takes_string(x); }\n",
+          stderr="type error: expected string, got int")
+
+    check("nested assignment joins instead of erasing",
+          "func takes_string(v: string) {}\n"
+          "func f() {\n"
+          "  let x = 1;\n"
+          "  if true { x = \"s\"; }\n"
+          "  takes_string(x);\n"
+          "}\n",
+          stderr="type error: expected string, got union[int, string]")
+
+    check("switch narrows the subject in a case",
+          "func takes_string(v: string) {}\n"
+          "func f(x: int | string) {\n"
+          "  switch (x) { case 1 => { takes_string(x); } }\n"
+          "}\n",
+          stderr="type error: expected string, got int")
+
+    check("switch narrows the subject in default",
+          "func takes_int(v: int) {}\n"
+          "func f(x: int | string) {\n"
+          "  switch (x) { case 1 => {} default => { takes_int(x); } }\n"
+          "}\n",
+          stderr="type error: expected int, got string")
+
     check("binary operator distributes over a union",
           "func takes_string(v: string) {}\n"
           "func f(x: int | string) {\n"

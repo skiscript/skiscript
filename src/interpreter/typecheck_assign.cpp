@@ -46,7 +46,11 @@ bool Checker::check_assignment(struct ast *target, struct ast *&value, Env &env,
                 return false;
             if (owner) {
                 VarInfo &assigned = owner->vars[name ? name : ""];
-                assigned.type = owner == &env ? result : type_any();
+                /* A nested assignment may not run (branch, closure), so the
+                 * owner keeps both possibilities instead of degrading. */
+                assigned.type = owner == &env
+                                    ? result
+                                    : join_types(assigned.type, result);
                 assigned.declared = nullptr;
                 assigned.fixed = false;
                 if (assigned.exported && !package.empty())
@@ -59,7 +63,9 @@ bool Checker::check_assignment(struct ast *target, struct ast *&value, Env &env,
             value ? infer(value, env) : type_any();
         if (owner) {
             VarInfo &assigned = owner->vars[name ? name : ""];
-            assigned.type = owner == &env ? rhs : type_any();
+            assigned.type = owner == &env
+                                ? rhs
+                                : join_types(assigned.type, rhs);
             assigned.declared = nullptr;
             assigned.fixed = false;
             if (assigned.exported && !package.empty())

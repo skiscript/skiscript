@@ -93,6 +93,8 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
                               def->line, def->column))
         return false;
 
+    /* An unannotated parameter can take its type from its default value. */
+    std::unordered_map<std::string, const TypeNode *> default_param_types;
     for (struct symlist *item = def->sl; item; item = item->next) {
         if (item->type &&
             !check_type_contracts(type_from_constraint(item->type),
@@ -105,6 +107,21 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
             type_from_constraint(item->type);
         if (item->variadic)
             expected = type_container(TYPE_LIST, {expected});
+        if (!item->type) {
+            const TypeNode *inferred = infer(default_value, env);
+            /* null / any defaults are the usual "optional" idiom and say
+             * nothing about the parameter; keep those dynamic. */
+            if (inferred && inferred->kind != TYPE_ANY &&
+                inferred->kind != TYPE_NULL &&
+                inferred->kind != TYPE_VOID &&
+                inferred->kind != TYPE_INVALID) {
+                const char *name = item->sym && item->sym->name
+                                       ? item->sym->name
+                                       : "";
+                default_param_types[name] = inferred;
+            }
+            continue;
+        }
         if (!check_expr(default_value, expected, env, false,
                         needs_static_check(expected)))
             return false;
@@ -178,6 +195,10 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
             if (scanned != scanned_constraints.end()) {
                 type = scanned->second;
                 fixed = true;
+            } else {
+                auto from_default = default_param_types.find(name);
+                if (from_default != default_param_types.end())
+                    type = from_default->second;
             }
         }
         if (!item->variadic)

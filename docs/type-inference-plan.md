@@ -123,14 +123,14 @@
 | 语法点 | 现状 | 应收窄为 |
 | --- | --- | --- |
 | `let x: string = 1;` | 不报错：`check_store_expr` 对非 `needs_static_check` 的标量直接返回（`typecheck_expr.cpp:307`） | 与 `return` 一致，按 `match_type` / 标量隐式转换检查 |
-| `func h(x = 1)` | 参数为 `any`：默认值只按声明类型检查（`typecheck_func.cpp:104`），不参与推导 | 默认值给出约束 `int` |
+| `func h(x = 1)` | **已实现**：无注解参数的默认值参与推导（`null` / `any` 默认值保持动态） | `int` |
 | `x -> { x[0]; x + 1; }` | 多个使用点无法合并时回退 `any`（`typecheck_param_infer.cpp:95`） | 对 union 约束做最小分发后再求交 |
 | 前向 / 相互递归调用 | **已实现**：lint / LSP 在整份文件解析完后再检查（`enable_deferred_checks`），函数声明解析时已登记；未标注返回值的函数仍受检查顺序限制 | 带注解的签名全部可见；未注解的返回值可再做迭代或依赖排序 |
 | `let f = n -> ... f(n - 1);` | 先推导右值再绑定（`typecheck_stmt.cpp:26`），递归引用为 `any` | 预声明绑定（上下文签名或占位类型变量） |
 | `for v in (list[int] \| list[string])` | `iterable_element` 无 union 分支，元素为 `any` | `int \| string` |
 | `let Box { value } = b;`（`b: Box[int]`） | **已实现**：用 subject 的实例参数实例化模式字段类型 | `int` |
 | `expr on error (e) { ... }` | `e` 为 `any`（`typecheck_stmt.cpp:442`） | `error` |
-| 内层作用域赋值 | `x` 被直接改成 `any`（`typecheck_assign.cpp:62`） | 与既有类型 `join`，或分支结束后合并 |
+| 内层作用域赋值 | **已实现**：与既有类型 `join`（如 `int` 与 `string` → `int \| string`），不再直接降为 `any` | 分支合并仍待做 |
 
 ### 8.3 表达式推导
 
@@ -181,7 +181,7 @@
   未终止分支的事实收窄（`stmt_terminates` 覆盖 return / 失败 /
   break / continue / goto / 嵌套块 / 双分支 if）；
 - **已实现**：三元 `cond ? a : b` 用条件事实检查两个分支；
-- 仍缺：`switch (x) { case 1 => ... }` 不按 case 值收窄；
+- **已实现**：`switch (x) { case 1 => ... }` 按字面量 case 值收窄，`default` 排除全部已列出的 case 类型；
 - 仍缺：`match` 表达式 arm 不窄化 subject；语句 match 只在 arm 内
   窄化，结束后不合并；
 - 仍缺：`if` / `match` / `switch` 结束后不合并分支环境（除上文的
@@ -220,8 +220,8 @@
 2. 隐式 any 来源标记（小改动，建立度量）；
 3. 顶层声明前置扫描（前向引用 / 相互递归）：lint / LSP 已改为解析完整文件后统一检查；`let` 的前向引用与未注解返回值仍需后续处理；
 4. `match` 表达式结果合并（已实现；arm 内 subject 收窄待做）；
-5. 可空 / 真值 / 提前返回 / 三元收窄（已实现；switch 待做）；
-6. 内层赋值改为 join 或分支合并；
+5. 可空 / 真值 / 提前返回 / 三元 / switch 收窄（已实现）；
+6. 内层赋值改为 join（已实现）；分支合并仍待做；
 7. 模式绑定代入 subject 的泛型实参（已实现）；
 8. 标量存储检查与 return 对齐；
 9. 其余局部项：递归 lambda、空容器、`on error`、默认参数、switch。

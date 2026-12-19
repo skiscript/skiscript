@@ -6,6 +6,45 @@ namespace detail {
 
 namespace {
 
+/* Keep the members of a union that match any of the patterns.  Unknown or
+ * non-matching inputs stay conservative and return the original type. */
+const TypeNode *narrow_any_of(const TypeNode *type,
+                              const std::vector<const TypeNode *> &patterns) {
+    if (!type || patterns.empty())
+        return type;
+    if (type->nullable) {
+        const TypeNode *inner =
+            type_container(type->kind, type->args, false);
+        const TypeNode *narrowed = narrow_any_of(inner, patterns);
+        for (const TypeNode *pattern : patterns) {
+            if (pattern && pattern->kind == TYPE_NULL)
+                return type_container(
+                    TYPE_UNION, {narrowed, type_builtin(TYPE_NULL)});
+        }
+        return narrowed;
+    }
+    if (type->kind != TYPE_UNION)
+        return type;
+    std::vector<const TypeNode *> kept;
+    for (const TypeNode *member : type->args) {
+        bool matched = false;
+        for (const TypeNode *pattern : patterns) {
+            if (match_type(member, pattern) != MatchResult::Mismatch ||
+                match_type(pattern, member) != MatchResult::Mismatch) {
+                matched = true;
+                break;
+            }
+        }
+        if (matched)
+            kept.push_back(member);
+    }
+    if (kept.empty() || kept.size() == type->args.size())
+        return type;
+    if (kept.size() == 1)
+        return kept[0];
+    return type_container(TYPE_UNION, kept);
+}
+
 /* Conservative "this statement never falls through" test, used to narrow
  * the statements after an if whose branch always returns / unwinds. */
 bool stmt_terminates(const struct ast *stmt) {
@@ -314,10 +353,84 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
             struct switch_node *s = (struct switch_node *)stmt;
             if (!check_expr(s->expr, type_any(), env, false, false))
                 return false;
+            std::string subject_path;
+            const bool has_subject_path =
+                narrow_path(s->expr, subject_path);
+            const bool simple_subject =
+                has_subject_path &&
+                subject_path.find('.') == std::string::npos;
+            const VarInfo *subject_info =
+                simple_subject ? env.lookup(subject_path) : nullptr;
+            const TypeNode *subject =
+                subject_info ? subject_info->type : nullptr;
+
+            /* Types of all case values; `default` excludes all of them. */
+            std::unordered_map<const struct case_node *,
+                               std::vector<const TypeNode *>>
+                case_types;
+            std::vector<const TypeNode *> all_case_types;
+            for (struct case_node *c = (struct case_node *)s->cases; c;
+                 c = (struct case_node *)c->next) {
+                std::vector<const TypeNode *> types;
+                for (struct ast *item = c->values; item;) {
+                    struct ast *value = item;
+                    if (item->nodetype == 'l') {
+                        value = ((struct list_node *)item)->value;
+                        item = ((struct list_node *)item)->next;
+                    } else {
+                        item = nullptr;
+                    }
+                    /* Only literal case values narrow; other
+                     * expressions keep their existing validation. */
+                    const TypeNode *type = nullptr;
+                    if (value && value->nodetype == 'V') {
+                        type = value_static_type(
+                            ((const struct val *)value)->val);
+                    } else if (value && value->nodetype == 'M' &&
+                               value->l && value->l->nodetype == 'V') {
+                        const struct value_t *inner =
+                            ((const struct val *)value->l)->val;
+                        if (inner && inner->type == T_int)
+                            type = type_builtin(TYPE_INT);
+                        else if (inner && inner->type == T_float)
+                            type = type_builtin(TYPE_FLOAT);
+                    }
+                    if (type) {
+                        types.push_back(type);
+                        all_case_types.push_back(type);
+                    }
+                }
+                case_types[c] = std::move(types);
+            }
             for (struct case_node *c = (struct case_node *)s->cases; c;
                  c = (struct case_node *)c->next) {
                 Env child;
                 child.parent = &env;
+                if (subject && has_subject_path) {
+                    const TypeNode *narrowed = subject;
+                    if (c->values) {
+                        narrowed =
+                            narrow_any_of(subject, case_types[c]);
+                    } else {
+                        for (const TypeNode *type : all_case_types)
+                            narrowed = narrow_exclude(narrowed, type);
+                    }
+                    if (narrowed != subject) {
+                        if (simple_subject) {
+                            child.define(subject_path, narrowed, true);
+                            child.vars[subject_path].declared =
+                                subject_info->declared
+                                    ? subject_info->declared
+                                    : subject_info->type;
+                        } else {
+                            VarInfo info;
+                            info.type = narrowed;
+                            info.declared = subject;
+                            info.fixed = true;
+                            child.narrowed_paths[subject_path] = info;
+                        }
+                    }
+                }
                 if (!check_stmt(c->body, child))
                     return false;
             }
