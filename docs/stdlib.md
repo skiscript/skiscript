@@ -3590,7 +3590,7 @@ std.net.AddressFamily.Ipv6
 reuse_port  bool，默认 false
 ```
 
-`reuse_port` 使用 `SO_REUSEPORT`，仅 Linux（libuv 1.49+）支持；
+`reuse_port` 使用 `SO_REUSEPORT`，仅 Linux 与 FreeBSD 12+ 支持（需要 libuv 1.49+）；
 其他平台传 `true` 会报错。多个 listener 绑定同一端口时，所有 listener
 都必须启用 `reuse_port`。
 
@@ -3616,7 +3616,7 @@ std.net.address_family("ipv4")   // -> std.net.AddressFamily.Ipv4
 都可以查询。`tcp_peer_addr` / `tcp_shutdown` 只适用于 `tcp_socket`。
 `tcp_listen("127.0.0.1", 0)` 后可以用 `local_addr` 获取实际监听端口。
 
-`tcp_listen` / `tcp_listen_async` 的 `options` 支持 `{"reuse_port": true}`（仅 Linux）。
+`tcp_listen` / `tcp_listen_async` 的 `options` 支持 `{"reuse_port": true}`（Linux / FreeBSD）。
 
 异步网络：
 
@@ -4158,7 +4158,7 @@ srv.start();
 `fiber` 固定使用 `dispatch`；`strategy` 只影响 `threads` / `processes` 的
 部署方式。
 
-平台建议：Linux 用 `processes` + `reuse_port` + `auto`；Windows 用
+平台建议：Linux/FreeBSD 用 `processes` + `reuse_port` + `auto`；Windows 用
 `threads` + `dispatch` + `http1`；macOS 用 `threads` + `dispatch` + `auto`。
 可运行示例见 [`examples/http/README.md`](../examples/http/README.md)。
 
@@ -4189,7 +4189,7 @@ srv.start();
   子进程独立 bind + listen + accept，并在本地执行 `handle(req)`；
   `max_requests` / `served` / `max_connections` 通过共享 mmap atomic 跨进程
   精确计数；
-- 当前仅 Linux 支持进程 `reuse_port`；其他平台显式请求会报错；
+- 当前仅 Linux/FreeBSD 支持进程 `reuse_port`；其他平台显式请求会报错；
 - `entry.script` 导出的 `handle(req)`（函数名由 `entry.func` 指定）返回
   `{status, headers, body}`，`status` 必须在 `100..999`，否则按 502 处理；
   worker 错误返回 502、超时返回 504、不可用返回 503、unsupported 返回 501；

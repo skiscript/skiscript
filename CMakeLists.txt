@@ -247,13 +247,15 @@ if(NOT SKI_LIBUV_TARGET)
   message(FATAL_ERROR "libuv not found; install libuv development files")
 endif()
 
-# UV_TCP_REUSEPORT was added in libuv 1.49.  reuse_port is a Linux-only
-# strategy: probe the headers we actually build against on Linux, and keep
-# every other platform on the dispatch strategy (thread/process pool request
-# distribution).  When the flag is missing on Linux the code degrades to
-# dispatch as well.
+# UV_TCP_REUSEPORT was added in libuv 1.49.  reuse_port needs a kernel that
+# load-balances SO_REUSEPORT listeners: Linux and FreeBSD 12+.  Probe the
+# headers we actually build against there, and keep every other platform
+# (macOS does not balance, Windows has no reuse_port) on the dispatch
+# strategy (thread/process pool request distribution).  When the flag is
+# missing the code degrades to dispatch as well.
 include(CheckCXXSourceCompiles)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
+   CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
   if(TARGET PkgConfig::LIBUV)
     set(_SKI_UV_INCLUDE_DIRS ${LIBUV_INCLUDE_DIRS})
   else()

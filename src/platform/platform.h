@@ -1,13 +1,13 @@
 #ifndef SKI_PLATFORM_H
 #define SKI_PLATFORM_H
 
-/* Whether libuv's UV_TCP_REUSEPORT bind flag is available.  reuse_port is a
- * Linux-only server strategy: the CMake build probes uv.h on Linux and
- * defines this; every other platform falls back to the dispatch strategy
- * (thread/process pool distribution).  The OS fallback below only applies to
- * builds that bypass CMake. */
+/* Whether libuv's UV_TCP_REUSEPORT bind flag is available.  reuse_port needs
+ * a kernel that load-balances SO_REUSEPORT listeners (Linux, FreeBSD 12+):
+ * the CMake build probes uv.h there and defines this; every other platform
+ * falls back to the dispatch strategy (thread/process pool distribution).
+ * The OS fallback below only applies to builds that bypass CMake. */
 #ifndef SKI_HAS_REUSE_PORT
-#if defined(__linux__)
+#if defined(__linux__) || defined(__FreeBSD__)
 #define SKI_HAS_REUSE_PORT 1
 #else
 #define SKI_HAS_REUSE_PORT 0
