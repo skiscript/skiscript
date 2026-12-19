@@ -27,6 +27,7 @@
 #include "modfile.h"
 #include "vm.h"
 #include "static_type.h"
+#include "startup_profile.h"
 #include "stdio_stream.h"
 #include "typecheck.h"
 #include "type_text_parser.h"
@@ -4033,12 +4034,16 @@ top_statement: top_expression EOL {
             note_generic_decl($1);
             /* Analysis modes may defer checking to the end of the file so
              * forward references see every declaration. */
-            if (!g_statement_invalid && $1)
-                deferred_check =
-                    ski::typecheck::check_statement_deferred($1);
-            if (!deferred_check && !g_statement_invalid && $1 &&
-                !ski::typecheck::check_statement($1))
-                g_statement_invalid = true;
+            {
+                ski::startup_profile::accum_scope typecheck_span(
+                    "typecheck");
+                if (!g_statement_invalid && $1)
+                    deferred_check =
+                        ski::typecheck::check_statement_deferred($1);
+                if (!deferred_check && !g_statement_invalid && $1 &&
+                    !ski::typecheck::check_statement($1))
+                    g_statement_invalid = true;
+            }
 
             if (g_check_only && $1 &&
                 ski::ast_analysis::ast_is_external_import($1)) {

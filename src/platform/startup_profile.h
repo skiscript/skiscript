@@ -32,6 +32,23 @@ class span_scope {
     std::chrono::steady_clock::time_point started_;
 };
 
+/* Like span_scope, but repeated scopes with the same name are summed and
+ * printed once: for work interleaved with something else (per-statement
+ * type checking inside the parser). */
+class accum_scope {
+  public:
+    explicit accum_scope(const char *name);
+    ~accum_scope();
+
+    accum_scope(const accum_scope &) = delete;
+    accum_scope &operator=(const accum_scope &) = delete;
+
+  private:
+    bool active_;
+    std::string name_;
+    std::chrono::steady_clock::time_point started_;
+};
+
 } // namespace startup_profile
 } // namespace ski
 

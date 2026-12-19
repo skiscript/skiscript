@@ -37,6 +37,7 @@ thread_local clock::time_point g_last;
 thread_local int g_depth = 0;
 thread_local std::vector<std::pair<std::string, double>> g_marks;
 thread_local std::vector<span_record> g_spans;
+thread_local std::vector<std::pair<std::string, double>> g_accumulated;
 
 } // namespace
 
@@ -48,6 +49,7 @@ void begin() {
     g_depth = 0;
     g_marks.clear();
     g_spans.clear();
+    g_accumulated.clear();
     if (!g_enabled)
         return;
     g_begin = clock::now();
@@ -79,6 +81,9 @@ void finish() {
                          indent.c_str(), entry.name.c_str(), entry.duration);
         }
     }
+    for (const auto &entry : g_accumulated)
+        std::fprintf(stderr, "[startup] %-18s %8.3f ms (total)\n",
+                     entry.first.c_str(), entry.second);
     std::fflush(stderr);
 }
 
@@ -99,6 +104,27 @@ span_scope::~span_scope() {
     g_depth -= 1;
     g_spans.push_back(
         {name_, g_depth, elapsed_ms(now, started_)});
+}
+
+accum_scope::accum_scope(const char *name) : active_(false), name_(name) {
+    if (!g_started)
+        return;
+    active_ = true;
+    started_ = clock::now();
+}
+
+accum_scope::~accum_scope() {
+    if (!active_)
+        return;
+    const double duration =
+        elapsed_ms(clock::now(), started_);
+    for (auto &entry : g_accumulated) {
+        if (entry.first == name_) {
+            entry.second += duration;
+            return;
+        }
+    }
+    g_accumulated.push_back(std::make_pair(name_, duration));
 }
 
 } // namespace startup_profile
