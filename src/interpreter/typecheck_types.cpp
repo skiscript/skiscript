@@ -415,16 +415,31 @@ StoreRelation type_store_relation(const TypeNode *actual,
     if (actual->kind == TYPE_NUMBER &&
         (expected->kind == TYPE_INT || expected->kind == TYPE_FLOAT ||
          expected->kind == TYPE_BYTE || expected->kind == TYPE_CHAR))
-        return StoreRelation::Unknown;
+        return StoreRelation::Narrow;
     /* A widened union may still hold an acceptable value. */
     if (actual->kind == TYPE_UNION) {
+        bool narrowed = false;
         for (const TypeNode *member : actual->args) {
             if (!member)
                 continue;
-            if (type_store_relation(member, expected, allow_unwrap) !=
-                StoreRelation::Mismatch)
+            const StoreRelation member_relation =
+                type_store_relation(member, expected, allow_unwrap);
+            if (member_relation == StoreRelation::Mismatch)
+                continue;
+            if (member_relation == StoreRelation::Unknown)
                 return StoreRelation::Unknown;
+            narrowed = true;
         }
+        if (narrowed)
+            return StoreRelation::Narrow;
+    }
+    /* A named struct with a constructor can be built from the value at the
+     * store boundary; the runtime checks the constructor signature. */
+    if (expected->kind == TYPE_NAMED) {
+        structtype_lookup_result lookup;
+        if (lookup_named_type(expected, lookup) && lookup.structure &&
+            structtype_constructor(lookup.structure))
+            return StoreRelation::Unknown;
     }
     return StoreRelation::Mismatch;
 }

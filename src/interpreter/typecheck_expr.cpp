@@ -4,6 +4,25 @@ namespace ski {
 namespace typecheck {
 namespace detail {
 
+bool Checker::warn_narrowing(const TypeNode *actual, const TypeNode *expected,
+                             int line, int column) {
+    if (mode() == Mode::Off || mode() == Mode::Loose)
+        return true;
+    const char *actual_text = type_display(actual);
+    const char *expected_text = type_display(expected);
+    char message[512];
+    std::snprintf(message, sizeof(message),
+                  "implicit %s assigned to %s; use 'as %s' to narrow "
+                  "explicitly",
+                  actual_text, expected_text, expected_text);
+    if (mode() == Mode::Strict) {
+        report_error(line, column, message);
+        return false;
+    }
+    report_warning(line, column, message);
+    return true;
+}
+
 namespace {
 
 bool is_null_literal(const struct ast *node) {
@@ -193,8 +212,11 @@ bool Checker::warn_or_error(const TypeNode *actual, const TypeNode *expected, in
         if (actual && actual->kind == TYPE_ANY &&
             store_conversion_target(expected))
             return true;
-        if (type_store_relation(actual, expected, ref_unwrap) !=
-            StoreRelation::Mismatch)
+        const StoreRelation relation =
+            type_store_relation(actual, expected, ref_unwrap);
+        if (relation == StoreRelation::Narrow)
+            return warn_narrowing(actual, expected, line, column);
+        if (relation != StoreRelation::Mismatch || explicit_cast)
             return true;
         std::string message =
             std::string("expected ") + type_display(expected) + ", got " +
@@ -281,7 +303,10 @@ bool Checker::check_return_expr(struct ast *expr, const TypeNode *expected, Env 
 
     const TypeNode *actual =
         expr ? infer(expr, env) : type_builtin(TYPE_NULL);
-    if (type_store_relation(actual, expected) != StoreRelation::Mismatch)
+    const StoreRelation relation = type_store_relation(actual, expected);
+    if (relation == StoreRelation::Narrow)
+        return warn_narrowing(actual, expected, line, column);
+    if (relation != StoreRelation::Mismatch)
         return true;
 
     char message[512];
@@ -438,8 +463,12 @@ bool Checker::check_expr_impl(struct ast *expr, const TypeNode *expected, Env &e
          * never be implicitly converted is a definite error: report it
          * statically instead of waiting for the store.  Anything uncertain
          * stays deferred - the runtime remains the authority. */
-        if (type_store_relation(actual, expected, ref_unwrap) ==
-            StoreRelation::Mismatch) {
+        const StoreRelation relation =
+            type_store_relation(actual, expected, ref_unwrap);
+        if (relation == StoreRelation::Narrow &&
+            !warn_narrowing(actual, expected, expr->line, expr->column))
+            return false;
+        if (relation == StoreRelation::Mismatch && !explicit_cast) {
             char message[512];
             std::snprintf(message, sizeof(message), "expected %s, got %s",
                           type_display(expected), type_display(actual));

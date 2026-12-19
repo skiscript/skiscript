@@ -363,7 +363,7 @@ def run_cases():
     check("assignment mismatch is a type error at the target",
           "import std;\nimport std.complex;\n"
           "let x: int = 1 + complex.new(1, 2);\n",
-          stderr="variable x expects int, got Complex")
+          stderr="type error: expected int, got Complex")
 
     check("any to union warns by default",
           "let v: any = 1.5;\n"
@@ -1049,10 +1049,9 @@ def run_cases():
           "(raw as list[int])[0] = 2;\n",
           stderr="cannot assign through 'as'")
 
-    check("generic plain annotations keep runtime behavior",
+    check("plain annotations reject impossible stores",
           'let x: int = "a";\n',
-          stderr="runtime error",
-          not_stderr="type error")
+          stderr="type error: expected int, got string")
 
     check("return annotation propagates container type",
           "func numbers(): list[int] { return [1, 2]; }\n"

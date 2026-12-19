@@ -78,9 +78,10 @@ bool needs_static_check(const TypeNode *type);
  *   Same     - contained (match / subtyping),
  *   Convert  - implicit conversion at the boundary,
  *   Unwrap   - implicit ref unwrapping (store boundaries only),
+ *   Narrow   - only a runtime narrowing (as) could make it fit,
  *   Mismatch - definitely rejected,
  *   Unknown  - cannot be decided statically; the runtime is the authority. */
-enum class StoreRelation { Same, Convert, Unwrap, Mismatch, Unknown };
+enum class StoreRelation { Same, Convert, Unwrap, Narrow, Mismatch, Unknown };
 StoreRelation type_store_relation(const TypeNode *actual,
                                   const TypeNode *expected,
                                   bool allow_unwrap = true);

@@ -101,6 +101,12 @@ struct Checker : public BuiltinContext {
                        bool force_element, bool allow_implicit_ref = false,
                        bool ref_unwrap = false);
 
+    /* Reports a store that only a runtime narrowing could make fit: a
+     * warning in warn mode, an error in strict mode.  Returns false when an
+     * error was reported. */
+    bool warn_narrowing(const TypeNode *actual, const TypeNode *expected,
+                        int line, int column);
+
     bool check_return_expr(struct ast *expr, const TypeNode *expected,
                            Env &env, int line, int column);
 
