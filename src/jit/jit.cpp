@@ -3944,10 +3944,12 @@ JitCode *compile(const ski::bc::Proto &proto, bool top_level,
 
     frame_load(x0, kTsOff);
     frame_load(x1, kDefOff);
+    /* x2 (args) and x3 (argc) still hold the incoming arguments; the fifth
+     * parameter is the optional type environment mark. */
     if (proto.may_need_type_env)
-        a.sub(x2, x29, kTypeEnvMarkOff);
+        a.sub(x4, x29, kTypeEnvMarkOff);
     else
-        a.mov(x2, xzr);
+        a.mov(x4, xzr);
     call_addr(fn_address(&ski_jit_enter));
     a.cbz(w0, abort_label);
     if ((proto.has_closures || proto.uses_names ||
