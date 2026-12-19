@@ -123,9 +123,9 @@ strict 模式在 `let` / `const` 声明处报告
 | `x -> { x[0]; x + 1; }` | 多个使用点无法合并时回退 `any`（`typecheck_param_infer.cpp:95`） | 对 union 约束做最小分发后再求交 |
 | 前向 / 相互递归调用 | **已实现**：lint / LSP 在整份文件解析完后再检查（`enable_deferred_checks`），函数声明解析时已登记；未标注返回值的函数仍受检查顺序限制 | 带注解的签名全部可见；未注解的返回值可再做迭代或依赖排序 |
 | `let f = n -> ... f(n - 1);` | **部分实现**：名字不在外层作用域且 lambda 引用自身时，先预绑定参数签名（来自 `func(...)` 注解）；无注解的参数 / 返回值仍为 `any` | 无注解时用占位类型变量或一次假设再验证 |
-| `for v in (list[int] \| list[string])` | `iterable_element` 无 union 分支，元素为 `any` | `int \| string` |
+| `for v in (list[int] \| list[string])` | **已实现**：`iterable_element` 按 union 成员分发 | `int \| string` |
 | `let Box { value } = b;`（`b: Box[int]`） | **已实现**：用 subject 的实例参数实例化模式字段类型 | `int` |
-| `expr on error (e) { ... }` | **已实现**：`e` 为 `error`，handler 体总会被检查；表达式结果仍为 `any`（错误路径可能返回不同类型） | 结果可按上下文 join |
+| `expr on error (e) { ... }` | **已实现**：`e` 为 `error`，handler 体总会被检查，结果 join handler 尾部类型 | 未知 handler 结果仍回退 `any` |
 | 内层作用域赋值 | **已实现**：与既有类型 `join`（如 `int` 与 `string` → `int \| string`），不再直接降为 `any` | 分支合并仍待做 |
 
 ### 8.3 表达式推导
