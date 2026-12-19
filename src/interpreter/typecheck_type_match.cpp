@@ -336,8 +336,10 @@ MatchResult match_type(const TypeNode *actual, const TypeNode *expected) {
          * declared definitions before comparing identities. */
         structtype_lookup_result actual_lookup;
         structtype_lookup_result expected_lookup_named;
-        if (lookup_named_type(actual, actual_lookup) &&
-            lookup_named_type(expected, expected_lookup_named) &&
+        const bool actual_known = lookup_named_type(actual, actual_lookup);
+        const bool expected_known =
+            lookup_named_type(expected, expected_lookup_named);
+        if (actual_known && expected_known &&
             actual_lookup.structure && expected_lookup_named.structure) {
             if (actual_lookup.structure != expected_lookup_named.structure)
                 return MatchResult::Mismatch;
@@ -392,6 +394,11 @@ MatchResult match_type(const TypeNode *actual, const TypeNode *expected) {
                 return MatchResult::Ok;
             return MatchResult::Mismatch;
         }
+        /* An unresolved named type (an unknown annotation or an import source
+         * not visible here) is uncertain: defer to runtime validation instead
+         * of reporting a misleading same-name mismatch. */
+        if (!actual_known || !expected_known)
+            return MatchResult::Unknown;
         return MatchResult::Mismatch;
     }
 
