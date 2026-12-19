@@ -299,6 +299,8 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
             ++param_index;
         invalidate_root_facts(local, name);
         local.define(name, type, fixed);
+        if (annotated)
+            local.vars[name].implicit_any = false;
         if (item == def->sl && std::string(name) == "self") {
             bool enum_self = false;
             if (self_type) {

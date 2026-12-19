@@ -1073,19 +1073,41 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
             struct on_error_node *handler =
                 (struct on_error_node *)expr;
             warn_launch_on_error(expr);
-            /*
-             * Check the protected expression and the handler body.  The
-             * result stays `any`: the handler may produce a different type
-             * on the error path.
-             */
-            if (handler->call)
-                check_expr(handler->call, type_any(), env, false, false);
+            const TypeNode *call_type =
+                handler->call ? infer(handler->call, env)
+                              : type_builtin(TYPE_NULL);
             Env child;
             child.parent = &env;
             child.define(handler->name ? handler->name : "",
                          type_builtin(TYPE_ERROR));
-            check_stmt(handler->body, child);
-            return type_any();
+            /* The expression yields the protected value on success and the
+             * handler's trailing value on failure.  Check the preceding
+             * statements normally, then infer the trailing expression once
+             * so it is not checked twice. */
+            const TypeNode *handler_type = type_any();
+            struct ast *body = handler->body;
+            if (body && body->nodetype == 'X')
+                body = ((struct nscope *)body)->ast;
+            if (body && body->nodetype == 'L') {
+                std::vector<struct ast *> prefix;
+                struct ast *node = body;
+                while (node && node->nodetype == 'L' && node->r) {
+                    prefix.push_back(node->l);
+                    node = node->r;
+                }
+                struct ast *last =
+                    node && node->nodetype == 'L' ? node->l : node;
+                for (struct ast *item : prefix)
+                    check_stmt(item, child);
+                handler_type = last ? infer(last, child) : type_any();
+            } else if (body) {
+                handler_type = infer(body, child);
+            } else {
+                handler_type = type_builtin(TYPE_NULL);
+            }
+            if (handler_type && handler_type->kind == TYPE_VOID)
+                handler_type = type_builtin(TYPE_NULL);
+            return join_types(call_type, handler_type);
         }
         default:
             return type_any();

@@ -15,6 +15,8 @@ namespace typecheck {
 
 namespace {
 
+
+
 const char *builtin_kind_name(enum type_constraint_kind kind) {
     switch (kind) {
         case TYPE_ANY: return "any";
@@ -457,6 +459,27 @@ struct type_constraint *finish_union_constraint(
         base->display = null_type->display.c_str();
         attach_type_detail(base, null_type);
         return base;
+    }
+
+    /* Canonicalize duplicate members (`union[int, int]`).  Subsumption
+     * (`int | number` -> `number`) stays out of annotations: the runtime
+     * uses the member list for ref unwrapping, so collapsing it would
+     * change store behavior. */
+    if (kept.size() > 1) {
+        std::vector<const TypeNode *> unique;
+        unique.reserve(kept.size());
+        for (const TypeNode *member : kept) {
+            bool seen = false;
+            for (const TypeNode *existing : unique) {
+                if (existing == member) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen)
+                unique.push_back(member);
+        }
+        kept.swap(unique);
     }
 
     const TypeNode *node = type_container(TYPE_UNION, kept, nullable);

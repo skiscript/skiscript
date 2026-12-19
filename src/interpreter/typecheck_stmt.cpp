@@ -137,6 +137,19 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
             }
             invalidate_root_facts(env, name);
             env.define(name, declared, fixed);
+            if (def->type)
+                env.vars[name].implicit_any = false;
+            if (mode() == Mode::Strict) {
+                auto binding = env.vars.find(name);
+                if (binding != env.vars.end() &&
+                    binding->second.implicit_any) {
+                    std::string message =
+                        "cannot infer a type for " + std::string(name) +
+                        "; annotate it";
+                    report_warning(def->line, def->column,
+                                   message.c_str());
+                }
+            }
             if (def->exported) {
                 env.vars[name].exported = true;
                 if (!package.empty()) {

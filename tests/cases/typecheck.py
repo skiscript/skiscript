@@ -992,6 +992,18 @@ def run_cases():
           stderr="function helper has no return type annotation",
           env=STRICT_ENV)
 
+    check("strict reports an implicit any binding",
+          "func give(): any { return 1; }\n"
+          "func f() { let x = give(); }\n",
+          stderr="cannot infer a type for x; annotate it",
+          env=STRICT_ENV)
+
+    check("strict accepts an explicit any binding",
+          "func give(): any { return 1; }\n"
+          "func f() { let x: any = give(); }\n",
+          not_stderr="cannot infer a type",
+          env=STRICT_ENV)
+
     check("warn mode does not require annotations",
           "export func helper(x) { return x; }\n"
           "helper(1);\n",
@@ -1419,6 +1431,17 @@ def run_cases():
           "  takes_string(x + 1);\n"
           "}\n",
           stderr="type error: expected string, got number")
+
+    check("union annotations drop duplicate members",
+          "func takes_string(v: string) {}\n"
+          "func f(x: union[int, int]) { takes_string(x); }\n",
+          stderr="type error: expected string, got int")
+
+    check("on error joins the handler result",
+          "func risky(): int { return 1; }\n"
+          "func takes_string(v: string) {}\n"
+          "func f() { takes_string(risky() on error (e) { \"s\"; }); }\n",
+          stderr="type error: expected string, got union[int, string]")
 
     check("bitwise union does not claim an int result",
           "func takes_int(v: int) {}\n"

@@ -22,6 +22,9 @@ struct VarInfo {
     bool fixed = false;
     bool exported = false;
     bool readonly = false;
+    /* True when the type is `any` only because inference could not do
+     * better; an explicit `any` annotation clears it. */
+    bool implicit_any = false;
 };
 
 using ConstTypeMap = std::unordered_map<std::string, const TypeNode *>;
@@ -99,6 +102,7 @@ struct Env {
         VarInfo info;
         info.type = type ? type : type_any();
         info.fixed = fixed;
+        info.implicit_any = info.type->kind == TYPE_ANY;
         vars[name] = info;
     }
 };

@@ -85,23 +85,19 @@
 
 ### 8.1 基础设施
 
-**8.1.1 记录隐式 any 的来源。** `VarInfo` 只保存 `TypeNode`，无法区分
-“用户写了 any”和“推导失败退化”。建议增加来源标记（显式 / 推导成功 /
-退化），用途：
-
-- lint 在声明处报告隐式 any，而不是等它流入具体期望类型；
-- LSP hover 显示 `any（无法推导）` 而不是普通 `any`；
-- 后续统计哪些语法点最常退化。
-
-位置：`typecheck_state.h` 的 `VarInfo`、`typecheck_assign.cpp`、
-`typecheck_stmt.cpp`。
+**8.1.1 记录隐式 any 的来源。** **已实现**：`VarInfo` 增加
+`implicit_any`。绑定默认在类型为 `any` 时置位，显式 `any` 注解清除。
+strict 模式在 `let` / `const` 声明处报告
+`cannot infer a type for x; annotate it`；显式 `any` 不报告。LSP 诊断
+复用同一检查结果，后续 hover 也可以据此区分“无法推导”。
 
 **8.1.2 union 最小化与分发。** 目前 union 既不最小化，也不被多数类型
 助手分发：
 
-- `finish_union_constraint`（`static_type.cpp:417`）只扁平化与提升
-  null，不去重、不按包含关系化简：`union[int, int]` 仍显示为
-  `union[int, int]`，`int | number` 不化为 `number`；
+- `finish_union_constraint`（`static_type.cpp:417`）现在会去掉完全
+  重复的成员（`union[int, int]` → `int`）；**不**在注解层做包含关系
+  化简（`int | number` 保持原样），因为运行时用成员列表做 ref 解包，
+  合并成员会改变存储行为；
 - `join_types`（`typecheck_types.cpp:459`）已改为经过 `minimize_union`
   去重并删除被包含成员；`finish_union_constraint` 仍不化简，
   `union[int, int]` 这样的注解保持原样；
@@ -168,9 +164,9 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
 可以在“没有显式 any、且只出现一种元素”时把写入合并回变量；需要先
 确认与 8.1 的动态容器策略一致。
 
-**8.3.5 `on error` 表达式。** `typecheck_infer.cpp:962` 固定返回
-`any`。期望：成功类型与 handler 结果的最小 union（或按上下文期望
-收窄）。
+**8.3.5 `on error` 表达式。** **已实现**：结果取成功类型与 handler
+尾部表达式类型的最小 union；handler 前面的语句正常检查，尾部表达式只
+推断一次。`void` handler 按 null 处理，未知 handler 结果仍回退 `any`。
 
 **8.3.6 generator 的 send 类型。** **已实现**：`let x = yield ...;`
 中若 `x` 只声明一次且从不重新赋值，`x` 在具体期望类型的位置被使用
@@ -230,7 +226,7 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
 
 1. union 最小化 + `map_union` 分发助手（已落地：`join_types`、
    运算符、`**`；成员访问 / 下标 / 协议求交仍待接入）；
-2. 隐式 any 来源标记（小改动，建立度量）；
+2. 隐式 any 来源标记（已实现，strict 声明处告警）；
 3. 顶层声明前置扫描（前向引用 / 相互递归）：lint / LSP 已改为解析完整文件后统一检查；`let` 的前向引用与未注解返回值仍需后续处理；
 4. `match` 表达式结果合并与 arm 内 subject 收窄（已实现）；
 5. 可空 / 真值 / 提前返回 / 三元 / switch 收窄（已实现）；
