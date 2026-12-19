@@ -1222,6 +1222,23 @@ def run_cases():
           "std.console.write_line(str(g(3)));\n",
           stdout_all=["6"])
 
+    check("lambda parameter infers a protocol from a method call",
+          "import std.ops;\n"
+          "struct B2 {\n"
+          "  items: list[int];\n"
+          "  func at(self, i: int): int { return self.items[i]; }\n"
+          "  func length(self): int { return (self.items).length(); }\n"
+          "}\n"
+          "let f = x -> x.at(0);\n"
+          "std.console.write_line(str(f(B2 { items: [5] })));\n",
+          stdout_all=["5"])
+
+    check("protocol method inference rejects a non conforming value",
+          "import std.ops;\n"
+          "let f = x -> x.at(0);\n"
+          "f(1);\n",
+          stderr="type error: expected Indexable[any, any], got int")
+
     check("nested function type syntax",
           "import std;\n"
           "struct S { f: ((int) -> int) -> int; }\n"

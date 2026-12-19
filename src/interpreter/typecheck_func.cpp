@@ -57,6 +57,15 @@ void flatten_arg_nodes(const struct ast *node,
     out.push_back(node);
 }
 
+const char *string_literal_value(const struct ast *node) {
+    if (!node || node->nodetype != 'V')
+        return nullptr;
+    const struct value_t *value = ((const struct val *)node)->val;
+    if (!value || value->type != T_string)
+        return nullptr;
+    return ((const struct string_value_t *)value)->value;
+}
+
 /* Combine two constraints.  The result must be accepted by both use
  * sites; when neither type accepts the other we fall back to `any`
  * rather than inventing an intersection the checker cannot consume. */
@@ -120,6 +129,8 @@ void scan_param_constraints(
     std::unordered_map<std::string, int> shl_uses;
     std::unordered_map<std::string, int> shr_uses;
     std::unordered_map<std::string, int> ushr_uses;
+    std::unordered_map<std::string, std::vector<const struct protocol_def *>>
+        method_uses;
     std::unordered_set<const struct ast *> write_targets;
     ski::ast_analysis::walk_ast(
         def->ast,
@@ -141,7 +152,24 @@ void scan_param_constraints(
             } else if (node->nodetype == 'C') {
                 const struct ufncall *call =
                     (const struct ufncall *)node;
-                if (!call->callee || call->callee->nodetype != 'V')
+                if (!call->callee)
+                    return ski::ast_analysis::AstWalkAction::Continue;
+                if (call->callee->nodetype == 'j') {
+                    const char *method =
+                        string_literal_value(call->callee->r);
+                    const char *base = symref_name(call->callee->l);
+                    if (method && base && params.count(base)) {
+                        const struct protocol_def *protocol =
+                            structtype_find_protocol_by_method(method);
+                        /* Only std.ops protocols have builtin conformance;
+                         * other protocols could reject valid builtin
+                         * methods. */
+                        if (protocol && protocol->package == "std.ops")
+                            method_uses[base].push_back(protocol);
+                    }
+                    return ski::ast_analysis::AstWalkAction::Continue;
+                }
+                if (call->callee->nodetype != 'V')
                     return ski::ast_analysis::AstWalkAction::Continue;
                 const struct value_t *callee =
                     ((const struct val *)call->callee)->val;
@@ -249,6 +277,25 @@ void scan_param_constraints(
     finish(shl_uses, "std.ops", "Shl", 2);
     finish(shr_uses, "std.ops", "Shr", 2);
     finish(ushr_uses, "std.ops", "Ushr", 2);
+    for (const auto &entry : method_uses) {
+        if (uses[entry.first] != static_cast<int>(entry.second.size()))
+            continue;
+        const struct protocol_def *protocol = entry.second.front();
+        bool unique = true;
+        for (const struct protocol_def *item : entry.second) {
+            if (item != protocol) {
+                unique = false;
+                break;
+            }
+        }
+        if (!unique)
+            continue;
+        std::vector<const TypeNode *> args(protocol->generic_params.size(),
+                                           type_any());
+        record(entry.first,
+               type_named_generic(protocol->source.c_str(),
+                                  protocol->name.c_str(), args));
+    }
 }
 
 } // namespace

@@ -173,6 +173,9 @@ struct_def *structtype_find_struct_by_name(const char *package,
                                            bool *ambiguous = NULL);
 type_def *structtype_find_type(const char *module, const char *name);
 protocol_def *structtype_find_protocol(const char *module, const char *name);
+/* Unique protocol declaring `method`, or null when none or ambiguous. */
+const struct protocol_def *structtype_find_protocol_by_method(
+    const char *method);
 protocol_def *structtype_find_protocol_by_name(const char *package,
                                          const char *name,
                                          bool *ambiguous = NULL);

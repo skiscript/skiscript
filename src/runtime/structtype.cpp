@@ -732,6 +732,32 @@ protocol_def *structtype_find_protocol(const char *source, const char *name) {
     return it == protocol_types.end() ? NULL : it->second.get();
 }
 
+const struct protocol_def *structtype_find_protocol_by_method(
+    const char *method) {
+    if (!method)
+        return nullptr;
+    std::lock_guard<std::recursive_mutex> lock(type_registry_mutex);
+    const protocol_def *found = nullptr;
+    for (const auto &entry : protocol_types) {
+        const protocol_def *protocol = entry.second.get();
+        if (!protocol)
+            continue;
+        bool has_method = false;
+        for (const method_sig &sig : protocol->methods) {
+            if (sig.name == method) {
+                has_method = true;
+                break;
+            }
+        }
+        if (!has_method)
+            continue;
+        if (found && found != protocol)
+            return nullptr; /* ambiguous */
+        found = protocol;
+    }
+    return found;
+}
+
 protocol_def *structtype_find_protocol_by_name(const char *package,
                                          const char *name,
                                          bool *ambiguous) {

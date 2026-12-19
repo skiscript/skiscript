@@ -62,9 +62,9 @@
 2. 封闭集合约束：按第 2 节收集使用点集合并求交；
    - 已完成：`Iterable`（`for` 循环）、`Pow` / `ReversePow`（`**`）、
      `Indexable` / `MutableIndexable`（下标读 / 写）、
-     `BitAnd` / `BitOr` / `BitXor` / `Shl` / `Shr` / `Ushr`；
+     `BitAnd` / `BitOr` / `BitXor` / `Shl` / `Shr` / `Ushr`、
+     协议方法调用（仅 `std.ops` 协议）；
    - 已完成：内置类型对 `std.ops` 操作符协议的静态一致性，以及运行时的 kind 短路；
-   - 待扩展：协议方法调用；
 3. 通用求解：暂不做。
 
 ## 7. 非目标
