@@ -297,6 +297,8 @@ std::unordered_map<std::string, param_constraint> infer_parameters(
                                      std::vector<const struct ast *>> &tracked,
             const char *source, const char *protocol,
             const std::vector<const TypeNode *> &args) {
+            if (tracked.empty())
+                return;
             if (!protocol_visible(oracle, source, protocol))
                 return;
             const struct protocol_def *declared = oracle.find(source, protocol);
