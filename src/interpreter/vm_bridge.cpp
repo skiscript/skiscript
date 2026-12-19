@@ -915,7 +915,8 @@ value_t *ski_vm_build_enum(const ski::bc::ConstructDesc &desc,
         fields[i] = nullptr;
     }
     value_t *built = build_enum_value(desc.source.c_str(), desc.name.c_str(),
-                            desc.variant.c_str(), entries, desc.spread);
+                            desc.variant.c_str(), entries, desc.spread,
+                            desc.type_args);
     attach_type_instance(built, desc.type_args);
     return built;
 }
@@ -936,7 +937,7 @@ value_t *ski_vm_build_struct(const ski::bc::ConstructDesc &desc,
         return nullptr;
     }
     value_t *built = fn(desc.source.c_str(), desc.name.c_str(), entries,
-                        desc.spread, desc.is_ref);
+                        desc.spread, desc.is_ref, desc.type_args);
     attach_type_instance(built, desc.type_args);
     return built;
 }

@@ -145,10 +145,13 @@ Executor::OpResult Executor::run_member_read_op(Op op, const Instr &ins) {
                         lookup.kind == STRUCTTYPE_LOOKUP_ENUM) {
                         std::vector<std::pair<std::string, value_t *>> fields;
                         std::vector<bool> spread;
+                        const std::vector<std::shared_ptr<
+                            const struct type_constraint>>
+                            type_args;
                         result = build_enum_value(
                             lookup.enumeration->source.c_str(),
                             lookup.enumeration->name.c_str(),
-                            desc.field.c_str(), fields, spread);
+                            desc.field.c_str(), fields, spread, type_args);
                     } else if (status == STRUCTTYPE_LOOKUP_FOUND &&
                                lookup.kind == STRUCTTYPE_LOOKUP_STRUCT &&
                                desc.field == "new") {

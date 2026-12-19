@@ -200,7 +200,9 @@ generator_step_fn generator_step();
 using build_enum_fn = value_t *(
     *)(const char *source, const char *name, const char *variant,
        std::vector<std::pair<std::string, value_t *>> &fields,
-       const std::vector<bool> &spread);
+       const std::vector<bool> &spread,
+       const std::vector<std::shared_ptr<const struct type_constraint>>
+           &type_args);
 void set_build_enum(build_enum_fn fn);
 build_enum_fn build_enum();
 

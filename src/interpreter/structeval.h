@@ -64,11 +64,15 @@ bool resolve_qualified_literal_type(const char *source, const char *path,
 struct value_t *build_struct_value(
     const char *source, const char *name,
     std::vector<std::pair<std::string, struct value_t *>> &fields,
-    const std::vector<bool> &spread, bool is_ref = false);
+    const std::vector<bool> &spread, bool is_ref = false,
+    const std::vector<std::shared_ptr<const struct type_constraint>>
+        &type_args = {});
 struct value_t *build_enum_value(
     const char *source, const char *name, const char *variant,
     std::vector<std::pair<std::string, struct value_t *>> &fields,
-    const std::vector<bool> &spread);
+    const std::vector<bool> &spread,
+    const std::vector<std::shared_ptr<const struct type_constraint>>
+        &type_args = {});
 
 bool declare_struct_meta(
     const char *source, const char *package, const char *module, const char *name,

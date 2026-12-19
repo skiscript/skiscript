@@ -304,6 +304,35 @@ bool type_env_push(
     return true;
 }
 
+bool type_env_push_type_args(
+    const std::vector<std::string> &params,
+    const std::vector<std::shared_ptr<const struct type_constraint>> &args) {
+    if (params.empty() || args.empty())
+        return false;
+    eval_context &context = active_eval_context();
+    const std::size_t mark = context.type_env_bindings.size();
+    const bool need_barrier = !context.type_envs.empty();
+    const std::size_t count = std::min(params.size(), args.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        std::shared_ptr<const struct type_constraint> arg = args[i];
+        if (!arg)
+            continue;
+        /* Resolve a caller type variable before this frame shadows it. */
+        if (arg->name &&
+            (arg->kind == TYPE_VAR || arg->kind == TYPE_NAMED)) {
+            std::shared_ptr<const struct type_constraint> bound =
+                type_env_lookup(arg->name);
+            if (bound)
+                arg = bound;
+        }
+        context.type_env_bindings.push_back({params[i].c_str(), arg});
+    }
+    if (context.type_env_bindings.size() == mark && !need_barrier)
+        return false;
+    context.type_envs.push_back({mark, g_type_env_next_id++});
+    return true;
+}
+
 void type_env_capture(struct function_def *def) {
     if (!def)
         return;

@@ -47,6 +47,13 @@ bool type_env_push(const struct value_t *receiver = nullptr,
                        nullptr,
                    const std::vector<struct type_env_capture> *captured =
                        nullptr);
+/* Push a frame binding params[i] to args[i], resolving names that refer to
+ * an outer frame's variable before this frame shadows them.  Struct/enum
+ * literal construction uses it so field types of T resolve against the
+ * literal's own instantiation, not the caller's same-named parameters. */
+bool type_env_push_type_args(
+    const std::vector<std::string> &params,
+    const std::vector<std::shared_ptr<const struct type_constraint>> &args);
 void type_env_pop();
 /* Snapshot the bindings of the current frame onto a closure. */
 void type_env_capture(struct function_def *def);

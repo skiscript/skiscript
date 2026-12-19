@@ -122,6 +122,17 @@ impl MetaHashable {
 }
 struct MetaPlain { items: list[int]; }
 
+struct MetaOuter[T any, U any] { first: T; second: U; }
+func meta_outer_collision[T any](second: T) {
+  return MetaOuter { first: 1, second: second };
+}
+
+ts_test("nested generic names do not collide", func() {
+  let outer = meta_outer_collision[string]("s");
+  ts_eq(outer.first, 1);
+  ts_eq(outer.second, "s");
+});
+
 ts_test("runtime constraint check", func() {
   ts_eq(meta_forward[string]("s"), "s");
   ts_eq(meta_forward[int](5), 5);

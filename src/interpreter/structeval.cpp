@@ -831,13 +831,40 @@ static void free_struct_init_entries(
     entries.clear();
 }
 
+namespace {
+
+/* Scopes the generic parameters of a struct/enum literal to its own type
+ * arguments, so field types named T resolve against the literal's
+ * instantiation instead of a caller's same-named parameter. */
+struct type_args_frame {
+    bool pushed = false;
+    type_args_frame(
+        const std::vector<std::string> &params,
+        const std::vector<std::shared_ptr<const struct type_constraint>>
+            &args) {
+        if (!args.empty())
+            pushed = type_env_push_type_args(params, args);
+    }
+    ~type_args_frame() {
+        if (pushed)
+            type_env_pop();
+    }
+    type_args_frame(const type_args_frame &) = delete;
+    type_args_frame &operator=(const type_args_frame &) = delete;
+};
+
+} // namespace
+
 static value_t *build_struct_from_entries(
     struct_def *def, std::vector<struct_init_entry> &entries,
-    bool is_ref = false) {
+    bool is_ref = false,
+    const std::vector<std::shared_ptr<const struct type_constraint>>
+        &type_args = {}) {
     if (!def) {
         free_struct_init_entries(entries);
         return NULL;
     }
+    type_args_frame type_frame(def->generic_params, type_args);
 
     std::shared_ptr<struct_payload> payload =
         std::make_shared<struct_payload>();
@@ -1047,34 +1074,36 @@ struct value_t *eval_struct_lit(struct struct_lit_node *lit) {
             spread.push_back(entry.spread);
             entry.value = NULL;
         }
+        std::vector<std::shared_ptr<const struct type_constraint>>
+            generic_args;
+        struct generic_type_arg *instance_args =
+            lit->type_args ? lit->type_args : lit->inferred_type_args;
+        if (instance_args)
+            generic_args = instance_args_from(instance_args);
         value_t *built = build_enum_value(
             qualified.enumeration->source.c_str(),
             qualified.enumeration->name.c_str(),
-            qualified.variant_name.c_str(), fields, spread);
-        struct generic_type_arg *instance_args =
-            lit->type_args ? lit->type_args : lit->inferred_type_args;
-        if (built && instance_args) {
-            auto generic_args = instance_args_from(instance_args);
-            if (!generic_args.empty() && built->type == T_enum)
-                ((struct enum_value_t *)built)->instance =
-                    structtype_intern_instance(qualified.enumeration,
-                                               std::move(generic_args));
-        }
+            qualified.variant_name.c_str(), fields, spread, generic_args);
+        if (built && !generic_args.empty() && built->type == T_enum)
+            ((struct enum_value_t *)built)->instance =
+                structtype_intern_instance(qualified.enumeration,
+                                           std::move(generic_args));
         return built;
     }
-    value_t *built = build_struct_from_entries(def, entries, lit->is_ref);
+    std::vector<std::shared_ptr<const struct type_constraint>> generic_args;
     struct generic_type_arg *instance_args =
         lit->type_args ? lit->type_args : lit->inferred_type_args;
-    if (built && instance_args) {
-        auto generic_args = instance_args_from(instance_args);
-        if (!generic_args.empty()) {
-            const struct type_instance *instance =
-                structtype_intern_instance(def, std::move(generic_args));
-            if (built->type == T_struct)
-                ((struct struct_value_t *)built)->instance = instance;
-            else if (is_ref_like_value(built))
-                ref_set_instance(built, instance);
-        }
+    if (instance_args)
+        generic_args = instance_args_from(instance_args);
+    value_t *built =
+        build_struct_from_entries(def, entries, lit->is_ref, generic_args);
+    if (built && !generic_args.empty()) {
+        const struct type_instance *instance =
+            structtype_intern_instance(def, std::move(generic_args));
+        if (built->type == T_struct)
+            ((struct struct_value_t *)built)->instance = instance;
+        else if (is_ref_like_value(built))
+            ref_set_instance(built, instance);
     }
     return built;
 }
@@ -1089,7 +1118,9 @@ static void free_constructed_fields(
 value_t *build_struct_value(
     const char *source, const char *name,
     std::vector<std::pair<std::string, value_t *>> &fields,
-    const std::vector<bool> &spread, bool is_ref) {
+    const std::vector<bool> &spread, bool is_ref,
+    const std::vector<std::shared_ptr<const struct type_constraint>>
+        &type_args) {
     struct_def *def = resolve_struct_for_value(source, name);
     if (!def) {
         qualified_literal_type qualified;
@@ -1098,7 +1129,7 @@ value_t *build_struct_value(
             return build_enum_value(
                 qualified.enumeration->source.c_str(),
                 qualified.enumeration->name.c_str(),
-                qualified.variant_name.c_str(), fields, spread);
+                qualified.variant_name.c_str(), fields, spread, type_args);
         }
         yyerror("unknown struct type %s", name ? name : "");
         free_constructed_fields(fields);
@@ -1116,17 +1147,20 @@ value_t *build_struct_value(
         entries.push_back(std::move(entry));
     }
     fields.clear();
-    return build_struct_from_entries(def, entries, is_ref);
+    return build_struct_from_entries(def, entries, is_ref, type_args);
 }
 
 static value_t *build_enum_from_entries(
     enum_def *def, int variant_index,
-    std::vector<struct_init_entry> &entries) {
+    std::vector<struct_init_entry> &entries,
+    const std::vector<std::shared_ptr<const struct type_constraint>>
+        &type_args = {}) {
     if (!def || variant_index < 0 ||
         (size_t)variant_index >= def->variants.size()) {
         free_struct_init_entries(entries);
         return NULL;
     }
+    type_args_frame type_frame(def->generic_params, type_args);
     const variant_def &variant = def->variants[(size_t)variant_index];
     std::string owner = def->name + "::" + variant.name;
 
@@ -1229,7 +1263,9 @@ static value_t *build_enum_from_entries(
 value_t *build_enum_value(
     const char *source, const char *name, const char *variant_name,
     std::vector<std::pair<std::string, value_t *>> &fields,
-    const std::vector<bool> &spread) {
+    const std::vector<bool> &spread,
+    const std::vector<std::shared_ptr<const struct type_constraint>>
+        &type_args) {
     enum_def *def = resolve_enum_for_value(source, name);
     if (!def) {
         yyerror("unknown enum type %s", name ? name : "");
@@ -1257,7 +1293,7 @@ value_t *build_enum_value(
         entries.push_back(std::move(entry));
     }
     fields.clear();
-    return build_enum_from_entries(def, variant_index, entries);
+    return build_enum_from_entries(def, variant_index, entries, type_args);
 }
 
 void eval_enum_decl(struct enum_node *e) {

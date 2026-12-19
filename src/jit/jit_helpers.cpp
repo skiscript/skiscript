@@ -1082,9 +1082,11 @@ extern "C" SKI_JIT_SYSV value_t *ski_jit_get_field_or_enum(
         }
         std::vector<std::pair<std::string, value_t *>> fields;
         std::vector<bool> spread;
+        const std::vector<std::shared_ptr<const struct type_constraint>>
+            type_args;
         return build(lookup.enumeration->source.c_str(),
                      lookup.enumeration->name.c_str(), desc->field.c_str(),
-                     fields, spread);
+                     fields, spread, type_args);
     }
     if (status == STRUCTTYPE_LOOKUP_FOUND &&
         lookup.kind == STRUCTTYPE_LOOKUP_STRUCT &&

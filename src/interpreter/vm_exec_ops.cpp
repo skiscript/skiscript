@@ -478,11 +478,12 @@ Executor::OpResult Executor::run_type_decl_op(Op op, const Instr &ins) {
                         ? build_struct_value(desc.source.c_str(),
                                              desc.name.c_str(),
                                              fields, desc.spread,
-                                             desc.is_ref)
+                                             desc.is_ref, desc.type_args)
                         : build_enum_value(desc.source.c_str(),
                                            desc.name.c_str(),
                                            desc.variant.c_str(),
-                                           fields, desc.spread);
+                                           fields, desc.spread,
+                                           desc.type_args);
                 if (!result)
                     return OpResult::Abort;
                 attach_type_instance(result, desc.type_args);
