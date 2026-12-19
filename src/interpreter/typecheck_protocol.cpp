@@ -28,6 +28,33 @@ struct type_constraint constraint_from_static_type(const TypeNode *type) {
     return result;
 }
 
+using TypeBindingMap =
+    std::unordered_map<std::string, struct type_constraint>;
+
+/* Union members each satisfy a generic protocol with their own binding; the
+ * union's binding is the minimal join of those member bindings.  Keys carried
+ * by only some members are dropped so callers treat them as unresolved. */
+void merge_protocol_bindings(TypeBindingMap &merged, bool &first,
+                             const TypeBindingMap &next) {
+    if (first) {
+        merged = next;
+        first = false;
+        return;
+    }
+    for (auto it = merged.begin(); it != merged.end();) {
+        auto found = next.find(it->first);
+        if (found == next.end()) {
+            it = merged.erase(it);
+            continue;
+        }
+        const TypeNode *left = type_from_constraint(&it->second);
+        const TypeNode *right = type_from_constraint(&found->second);
+        const TypeNode *joined = minimize_union(join_types(left, right));
+        it->second = constraint_from_static_type(joined);
+        ++it;
+    }
+}
+
 void bind_protocol_param(
     std::unordered_map<std::string, struct type_constraint> *bindings,
     const struct protocol_def *protocol, std::size_t index,
@@ -115,15 +142,26 @@ ProtocolMatch iterable_protocol_match(
         return ProtocolMatch::Unknown;
     if (actual->kind == TYPE_UNION) {
         bool unknown = false;
+        TypeBindingMap merged;
+        bool first = true;
         for (const TypeNode *member : actual->args) {
-            ProtocolMatch item =
-                iterable_protocol_match(member, protocol, nullptr);
+            TypeBindingMap local;
+            ProtocolMatch item = iterable_protocol_match(
+                member, protocol, bindings ? &local : nullptr);
             if (item == ProtocolMatch::No)
                 return ProtocolMatch::No;
-            if (item == ProtocolMatch::Unknown)
+            if (item == ProtocolMatch::Unknown) {
                 unknown = true;
+                continue;
+            }
+            if (bindings)
+                merge_protocol_bindings(merged, first, local);
         }
-        return unknown ? ProtocolMatch::Unknown : ProtocolMatch::Yes;
+        if (unknown)
+            return ProtocolMatch::Unknown;
+        if (bindings && !first)
+            *bindings = std::move(merged);
+        return ProtocolMatch::Yes;
     }
     switch (actual->kind) {
         case TYPE_LIST:
@@ -230,14 +268,26 @@ ProtocolMatch match_protocol(
         return ProtocolMatch::Unknown;
     if (actual->kind == TYPE_UNION) {
         bool unknown = false;
+        TypeBindingMap merged;
+        bool first = true;
         for (const TypeNode *member : actual->args) {
-            ProtocolMatch item = match_protocol(member, protocol, nullptr);
+            TypeBindingMap local;
+            ProtocolMatch item = match_protocol(
+                member, protocol, bindings ? &local : nullptr);
             if (item == ProtocolMatch::No)
                 return ProtocolMatch::No;
-            if (item == ProtocolMatch::Unknown)
+            if (item == ProtocolMatch::Unknown) {
                 unknown = true;
+                continue;
+            }
+            if (bindings)
+                merge_protocol_bindings(merged, first, local);
         }
-        return unknown ? ProtocolMatch::Unknown : ProtocolMatch::Yes;
+        if (unknown)
+            return ProtocolMatch::Unknown;
+        if (bindings && !first)
+            *bindings = std::move(merged);
+        return ProtocolMatch::Yes;
     }
 
     switch (protocol->builtin_kind) {
@@ -298,9 +348,14 @@ ProtocolMatch match_protocol(
     if (actual->kind == TYPE_INTERSECTION) {
         bool unknown = false;
         for (const TypeNode *member : actual->args) {
-            ProtocolMatch item = match_protocol(member, protocol, nullptr);
-            if (item == ProtocolMatch::Yes)
+            TypeBindingMap local;
+            ProtocolMatch item = match_protocol(
+                member, protocol, bindings ? &local : nullptr);
+            if (item == ProtocolMatch::Yes) {
+                if (bindings)
+                    *bindings = std::move(local);
                 return ProtocolMatch::Yes;
+            }
             if (item == ProtocolMatch::Unknown)
                 unknown = true;
         }

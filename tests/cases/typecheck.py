@@ -1311,6 +1311,58 @@ def run_cases():
           "}\n",
           stderr="type error: expected list[int], got union[int, string]")
 
+    check("index distributes over a nullable union",
+          "func f(x: list[int]?): string {\n"
+          "  return x[0];\n"
+          "}\n",
+          stderr="type error: expected string, got int")
+
+    check("field access resolves an intersection member",
+          "struct A { x: int; }\n"
+          "struct B { y: string; }\n"
+          "func f(v: A & B): string { return v.x; }\n",
+          stderr="type error: expected string, got int")
+
+    check("index resolves an intersection member",
+          "struct A { func at(self, i: int): int { return 0; } }\n"
+          "struct B { }\n"
+          "func f(v: A & B): string { return v[0]; }\n",
+          stderr="type error: expected string, got int")
+
+    check("union method lookup stays open when a member lacks the method",
+          "struct A { func m(self): int { return 1; } }\n"
+          "struct B { }\n"
+          "func f(v: A | B) {\n"
+          "  let y = v.m();\n"
+          "  let s: string = y;\n"
+          "}\n",
+          not_stderr="type error")
+
+    check("generic protocol constraint joins union bindings",
+          "proto Keyed[K any] { func key(self): K; }\n"
+          "struct KInt { func key(self): int { return 1; } }\n"
+          "struct KInt2 { func key(self): int { return 2; } }\n"
+          "struct KeyedBox[T Keyed[int]] { value: T; }\n"
+          "func ok(x: KeyedBox[union[KInt, KInt2]]) { }\n")
+
+    check("generic protocol constraint rejects a non-conforming union member",
+          "proto Keyed[K any] { func key(self): K; }\n"
+          "struct KInt { func key(self): int { return 1; } }\n"
+          "struct KStr { func key(self): string { return \"s\"; } }\n"
+          "struct KeyedBox[T Keyed[int]] { value: T; }\n"
+          "func bad(x: KeyedBox[union[KInt, KStr]]) { }\n",
+          stderr="type error: type argument union[KInt, KStr] does not satisfy generic constraint for KeyedBox")
+
+    check("generic protocol constraint binds through an intersection",
+          "proto Keyed[K any] { func key(self): K; }\n"
+          "proto Tagged { func tag(self): int; }\n"
+          "struct Both {\n"
+          "  func key(self): int { return 1; }\n"
+          "  func tag(self): int { return 2; }\n"
+          "}\n"
+          "struct KeyedBox[T Keyed[int]] { value: T; }\n"
+          "func ok(x: KeyedBox[Both & Tagged]) { }\n")
+
     check("null comparison narrows the value",
           "func takes_int(v: int) {}\n"
           "func f(x: int?) { if x != null { takes_int(x); } }\n")

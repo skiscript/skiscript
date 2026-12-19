@@ -86,7 +86,10 @@ const TypeNode *Checker::method_value_type(const TypeNode *base_type, const char
             [&](const TypeNode *member) -> const TypeNode * {
                 if (!member || member->kind == TYPE_NULL)
                     return nullptr;
-                return method_value_type(member, name);
+                const TypeNode *found = method_value_type(member, name);
+                /* A union member without the method keeps the whole result
+                 * open instead of silently narrowing to another member. */
+                return found ? found : type_any();
             });
     }
     if (base_type && base_type->kind == TYPE_VAR) {
@@ -184,6 +187,14 @@ const TypeNode *Checker::field_type(const TypeNode *base_type, const struct ast 
                 return field_type(member, field_node, env);
             });
         return joined ? joined : type_any();
+    }
+    if (base_type && base_type->kind == TYPE_INTERSECTION) {
+        for (const TypeNode *member : base_type->args) {
+            const TypeNode *found = field_type(member, field_node, env);
+            if (found && found->kind != TYPE_ANY)
+                return found;
+        }
+        return type_any();
     }
     if (const TypeNode *native =
             native_handle_field_type(base_type, field))

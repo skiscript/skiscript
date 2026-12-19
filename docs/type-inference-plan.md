@@ -91,29 +91,20 @@ strict 模式在 `let` / `const` 声明处报告
 `cannot infer a type for x; annotate it`；显式 `any` 不报告。LSP 诊断
 复用同一检查结果，后续 hover 也可以据此区分“无法推导”。
 
-**8.1.2 union 最小化与分发。** 目前 union 既不最小化，也不被多数类型
-助手分发：
+**8.1.2 union 最小化与分发。** **已实现**：
 
-- `finish_union_constraint`（`static_type.cpp:417`）现在会去掉完全
-  重复的成员（`union[int, int]` → `int`）；**不**在注解层做包含关系
-  化简（`int | number` 保持原样）。运行时用成员列表做 ref 解包：
-  `union[int, number]` 接受 `ref int`，而等价的 `number` 拒绝。
-  这是已记录、暂不修复的语义不一致，详见 `docs/ref-semantics.md` 第 7 节；
-- `join_types`（`typecheck_types.cpp:459`）已改为经过 `minimize_union`
-  去重并删除被包含成员；`finish_union_constraint` 仍不化简，
-  `union[int, int]` 这样的注解保持原样；
-- `field_type`、`method_value_type`、`iterable_element`、二元 / 一元
-  运算结果、可选链都只处理具体类型（`method_value_type` 处理
-  `TYPE_INTERSECTION` 却不处理 `TYPE_UNION`）。
-
-建议提供两个统一助手：
-
-- `minimize_union(members)`：扁平化、去重、`any` 吸收、null 转为可空、
-  按 `match_type` 的双向包含删除冗余成员（保留更一般者）；
-- `map_union(type, fn)`：非 union 直接应用；union 对每个成员应用后
-  `minimize_union`；任一成员得到 `any` 时短路为 `any`。
-
-这是“通用改进、收益最大”的一项，下列多数条目都依赖它。
+- `minimize_union(members)`：扁平化、去重、`any` 吸收、按
+  `match_type` 的双向包含删除冗余成员（保留更一般者）；
+- `map_union(type, fn)` / `map_union_binary`：非 union 直接应用；
+  union 对每个成员应用后 `minimize_union`；任一成员得到 `any` 时短路
+  为 `any`。已接入 `join_types`、二元 / 一元运算与 `**`、成员访问
+  （字段 / 方法）、下标、迭代以及协议求交（union 的泛型协议绑定按成员
+  合并后再最小化）；
+- `finish_union_constraint`（`static_type.cpp`）在注解层仍只去掉完全
+  重复的成员（`union[int, int]` → `int`），**不**做包含关系化简
+  （`int | number` 保持原样）。运行时用成员列表做 ref 解包：
+  `union[int, number]` 接受 `ref int`，而等价的 `number` 拒绝。这是
+  已记录、暂不修复的语义不一致，详见 `docs/ref-semantics.md` 第 7 节。
 
 ### 8.2 变量绑定点的收窄
 
@@ -156,9 +147,11 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
   `list[int] | dict[int, string]` 的 `x[0]` 得到 `int | string`，
   `A | B` 的 `x.f` / `x.m` 得到成员结果的合并，
   `for v in (list[int] | list[string])` 的元素是 `int | string`；
-- null 成员在成员访问时被跳过（它是错误路径），因此 `A?` 的 `x.f`
-  得到 `A.f`，`x?.f` 再叠加可空；
-- 任一成员无法提供该成员/方法时结果保持 `any`。
+- null 成员在成员访问与下标时被跳过（它是错误路径），因此 `A?` 的
+  `x.f` 与 `x[0]` 得到非 null 成员的结果，`x?.f` 再叠加可空；
+- 交集类型 `A & B` 的字段与方法、以及实现了 `at` 的下标都按成员解析；
+- 任一成员无法提供该成员 / 方法时结果保持 `any`（方法查找不再跳过
+  缺少该方法的成员）；
 
 **8.3.4 空容器。** **不做**：写入是否执行由运行时 / 控制流决定，
 `let xs = []; xs.append(1); xs[0]` 的元素保持 `any`，与既有
@@ -226,7 +219,8 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
 ### 8.6 建议顺序
 
 1. union 最小化 + `map_union` 分发助手（已落地：`join_types`、
-   运算符、`**`；成员访问 / 下标 / 协议求交仍待接入）；
+   运算符、`**`、成员访问 / 下标 / 迭代；协议求交按 union 成员合并并
+   最小化泛型协议绑定）；
 2. 隐式 any 来源标记（已实现，strict 声明处告警）；
 3. 顶层声明前置扫描（前向引用 / 相互递归）：lint / LSP 已改为解析完整文件后统一检查；`let` 的前向引用与未注解返回值仍需后续处理；
 4. `match` 表达式结果合并与 arm 内 subject 收窄（已实现）；

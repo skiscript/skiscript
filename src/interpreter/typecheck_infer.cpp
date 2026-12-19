@@ -224,8 +224,8 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
             infer(expr->r, env);
             auto index_type =
                 [&](const TypeNode *type) -> const TypeNode * {
-                if (!type)
-                    return type_any();
+                if (!type || type->kind == TYPE_NULL)
+                    return nullptr;
                 if (type->kind == TYPE_PAIR ||
                     type->kind == TYPE_TUPLE) {
                     const struct ast *index_node = expr->r;
@@ -259,7 +259,8 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
                 if (type->kind == TYPE_BYTES)
                     return type_builtin(TYPE_BYTE);
                 if (type->kind == TYPE_NAMED ||
-                    type->kind == TYPE_VAR) {
+                    type->kind == TYPE_VAR ||
+                    type->kind == TYPE_INTERSECTION) {
                     if (const TypeNode *method =
                             method_value_type(type, "at")) {
                         if (type_is_function_signature(method) &&
