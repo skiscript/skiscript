@@ -115,6 +115,14 @@ using type_var_store_fn = bool (*)(const char *name,
 void set_type_var_store_checker(type_var_store_fn checker);
 type_var_store_fn type_var_store_checker();
 
+/* Validates one bound type argument against a declared generic constraint.
+ * Installed by the interpreter; null accepts (erased semantics). */
+using type_arg_constraint_fn = bool (*)(
+    const struct type_constraint *arg, const char *constraint_text,
+    const std::vector<std::string> &type_vars, std::string &error);
+void set_type_arg_constraint_checker(type_arg_constraint_fn checker);
+type_arg_constraint_fn type_arg_constraint_checker();
+
 /* Bits for the runtime member-kind prefilter on union constraints.  The
  * interpreter fills the mask from the member graph; the runtime only tests
  * the kind of the value, so a miss proves no member can match. */

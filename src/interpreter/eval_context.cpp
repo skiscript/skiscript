@@ -208,9 +208,12 @@ bool validate_type_env_bindings(eval_context &context, std::size_t mark,
                 receiver_def->generic_constraints, binding.name);
         if (constraint.empty())
             continue;
+        type_arg_constraint_fn check = type_arg_constraint_checker();
+        if (!check)
+            continue;
         std::string error;
-        if (!ski::typecheck::type_arg_satisfies_constraint(
-                binding.type.get(), constraint.c_str(), type_vars, error)) {
+        if (!check(binding.type.get(), constraint.c_str(), type_vars,
+                   error)) {
             yyerror("%s for type parameter %s", error.c_str(),
                     binding.name);
             return false;

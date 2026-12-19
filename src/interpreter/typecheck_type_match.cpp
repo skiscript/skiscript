@@ -778,5 +778,18 @@ bool type_arg_satisfies_constraint(const struct type_constraint *arg,
         arg, constraint_text, type_vars, error);
 }
 
+namespace {
+
+/* The frame type environment lives in the value-runtime library, which must
+ * not depend on the interpreter.  Install the constraint check here, where
+ * both the type graph and the matcher are available. */
+struct type_arg_constraint_installer {
+    type_arg_constraint_installer() {
+        set_type_arg_constraint_checker(&type_arg_satisfies_constraint);
+    }
+} g_type_arg_constraint_installer;
+
+} // namespace
+
 } // namespace typecheck
 } // namespace ski
