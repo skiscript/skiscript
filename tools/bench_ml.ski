@@ -75,7 +75,7 @@ func require_finite(value, name) {
 }
 
 let options = parse_args(std.sys.args());
-let iterations = options["iterations"];
+let iterations = options["iterations"] as int;
 std.tensor.seed(1234);
 
 let x = std.tensor.rand([64, 128]);
