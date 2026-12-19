@@ -96,8 +96,9 @@ strict 模式在 `let` / `const` 声明处报告
 
 - `finish_union_constraint`（`static_type.cpp:417`）现在会去掉完全
   重复的成员（`union[int, int]` → `int`）；**不**在注解层做包含关系
-  化简（`int | number` 保持原样），因为运行时用成员列表做 ref 解包，
-  合并成员会改变存储行为；
+  化简（`int | number` 保持原样）。运行时用成员列表做 ref 解包：
+  `union[int, number]` 接受 `ref int`，而等价的 `number` 拒绝。
+  这是已记录、暂不修复的语义不一致，详见 `docs/ref-semantics.md` 第 7 节；
 - `join_types`（`typecheck_types.cpp:459`）已改为经过 `minimize_union`
   去重并删除被包含成员；`finish_union_constraint` 仍不化简，
   `union[int, int]` 这样的注解保持原样；

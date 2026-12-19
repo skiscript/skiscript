@@ -92,6 +92,12 @@ ref 存入 union 目标时：若 union 有成员直接接受句柄（例如 `ref
 ## 7. union / intersection / 泛型
 
 - `ref T` 是 union 的普通成员：`union[ref T, int]`。
+- 已知不一致（暂不修复）：`union[int, number]` 与 `number` 在静态上互相可
+  赋值，但运行时对强 ref 的处理不同。前者按 union 成员选择最具体成员，
+  `ref int` 可以解包存储；后者是非 named 标量目标，不解包，会报
+  `expects number, got ref`。因此注解层不做包含关系化简
+  （`docs/type-inference-plan.md` 8.1.2）；需要这种存储时保留显式 union，
+  或先写 `r.*` 读取目标。
 - `union[T, int]` 不再隐式接受 `ref T`；先显式读取或使用
   `union[ref T, int]`。
 - `A & B` 中 ref 只作为协议成员匹配，例如 `ref A & B`。
