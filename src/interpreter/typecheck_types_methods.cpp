@@ -80,6 +80,15 @@ const TypeNode *Checker::method_value_type(const TypeNode *base_type, const char
         return NULL;
     }
     base_type = unwrap_ref_type(base_type);
+    if (base_type && base_type->kind == TYPE_UNION) {
+        return map_union(
+            base_type,
+            [&](const TypeNode *member) -> const TypeNode * {
+                if (!member || member->kind == TYPE_NULL)
+                    return nullptr;
+                return method_value_type(member, name);
+            });
+    }
     if (base_type && base_type->kind == TYPE_VAR) {
         if (const GenericConstraintMeta *constraint =
                 generic_var_constraint(base_type->name))
@@ -164,6 +173,18 @@ const TypeNode *Checker::field_type(const TypeNode *base_type, const struct ast 
         return type_any();
     const char *field =
         ((const struct string_value_t *)value)->value;
+    if (base_type && base_type->kind == TYPE_UNION) {
+        /* A nullable or union base keeps the members that can have the
+         * field; null is the error path and does not widen the result. */
+        const TypeNode *joined = map_union(
+            base_type,
+            [&](const TypeNode *member) -> const TypeNode * {
+                if (!member || member->kind == TYPE_NULL)
+                    return nullptr;
+                return field_type(member, field_node, env);
+            });
+        return joined ? joined : type_any();
+    }
     if (const TypeNode *native =
             native_handle_field_type(base_type, field))
         return native;

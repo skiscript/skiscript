@@ -4,6 +4,41 @@ namespace ski {
 namespace typecheck {
 namespace detail {
 
+namespace {
+
+/* Conservative "this statement never falls through" test, used to narrow
+ * the statements after an if whose branch always returns / unwinds. */
+bool stmt_terminates(const struct ast *stmt) {
+    if (!stmt)
+        return false;
+    switch (stmt->nodetype) {
+        case 'R':
+        case 'u':
+        case 'v':
+        case NODE_GOTO:
+            return true;
+        case 'L':
+            return stmt_terminates(stmt->l) || stmt_terminates(stmt->r);
+        case 'X':
+            return stmt_terminates(((const struct nscope *)stmt)->ast);
+        case NODE_FUNCTION_BODY:
+            return stmt_terminates(stmt->l);
+        case 'g':
+            return stmt_terminates(
+                ((const struct label_node *)stmt)->stmt);
+        case 'I':
+        case 'T': {
+            const struct flow *flow = (const struct flow *)stmt;
+            return stmt_terminates(flow->tl) &&
+                   stmt_terminates(flow->el);
+        }
+        default:
+            return false;
+    }
+}
+
+} // namespace
+
 bool Checker::check_stmt(struct ast *stmt, Env &env){
     if (!stmt)
         return true;
@@ -96,12 +131,22 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
             Env then_env;
             then_env.parent = &env;
             apply_narrow_facts(then_env, env, positive);
-            if (!check_stmt(f->tl, then_env))
-                return false;
             Env else_env;
             else_env.parent = &env;
             apply_narrow_facts(else_env, env, negative);
-            return check_stmt(f->el, else_env);
+            const bool then_terminates = stmt_terminates(f->tl);
+            const bool else_terminates = stmt_terminates(f->el);
+            if (!check_stmt(f->tl, then_env))
+                return false;
+            if (!check_stmt(f->el, else_env))
+                return false;
+            /* The continuation is only reached through the branch that did
+             * not terminate, so its facts hold afterwards. */
+            if (then_terminates && !else_terminates)
+                apply_narrow_facts(env, env, negative);
+            else if (else_terminates && !then_terminates)
+                apply_narrow_facts(env, env, positive);
+            return true;
         }
         case 'W': {
             struct flow *f = (struct flow *)stmt;

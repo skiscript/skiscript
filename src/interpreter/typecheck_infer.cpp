@@ -986,9 +986,18 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
         }
         case 'T': {
             struct flow *flow = (struct flow *)expr;
-            infer(flow->cond, env);
-            const TypeNode *then_type = infer(flow->tl, env);
-            const TypeNode *else_type = infer(flow->el, env);
+            NarrowFacts positive;
+            NarrowFacts negative;
+            if (!check_condition(flow->cond, env, positive, negative))
+                return type_any();
+            Env then_env;
+            then_env.parent = &env;
+            apply_narrow_facts(then_env, env, positive);
+            const TypeNode *then_type = infer(flow->tl, then_env);
+            Env else_env;
+            else_env.parent = &env;
+            apply_narrow_facts(else_env, env, negative);
+            const TypeNode *else_type = infer(flow->el, else_env);
             return join_types(then_type, else_type);
         }
         case 'w': {
@@ -1030,16 +1039,29 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
                 (const struct match_node *)expr;
             const TypeNode *subject = infer(match->expr, env);
             bool fixed = expr_fixed(match->expr, env);
+            const TypeNode *result = nullptr;
             for (const struct match_arm *arm =
                      (const struct match_arm *)match->arms;
                  arm; arm = (const struct match_arm *)arm->next) {
-                if (!arm->pattern)
-                    continue;
                 Env child;
                 child.parent = &env;
-                bind_pattern_types(arm->pattern, subject, child, fixed);
+                if (arm->pattern)
+                    bind_pattern_types(arm->pattern, subject, child, fixed);
+                if (arm->guard)
+                    check_expr(arm->guard, type_any(), child, false,
+                               false);
+                /* An arm body is a scope: a single expression or a block
+                 * whose last statement is the value. */
+                struct ast *body = arm->body;
+                if (body && body->nodetype == 'X')
+                    body = ((struct nscope *)body)->ast;
+                while (body && body->nodetype == 'L')
+                    body = body->r ? body->r : body->l;
+                const TypeNode *arm_type =
+                    body ? infer(body, child) : type_any();
+                result = join_types(result, arm_type);
             }
-            return type_any();
+            return result ? result : type_any();
         }
         case 'o': {
             struct on_error_node *handler =
@@ -1136,6 +1158,16 @@ const TypeNode *Checker::iterable_element(const TypeNode *iterable, bool value_p
             return iterable_element(
                 iterable->args.empty() ? nullptr : iterable->args[0],
                 value_part);
+        case TYPE_UNION: {
+            const TypeNode *joined = map_union(
+                iterable,
+                [&](const TypeNode *member) -> const TypeNode * {
+                    if (!member || member->kind == TYPE_NULL)
+                        return nullptr;
+                    return iterable_element(member, value_part);
+                });
+            return joined ? joined : type_any();
+        }
         case TYPE_PAIR:
         case TYPE_TUPLE: {
             if (iterable->args.empty())

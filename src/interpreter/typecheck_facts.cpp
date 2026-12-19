@@ -130,9 +130,14 @@ void apply_narrow_facts(Env &target, const Env &source,
                 type = include ? narrow_include(type, pattern)
                                : narrow_exclude(type, pattern);
             if (simple) {
+                /* `target` may be `source` itself (post-branch narrowing),
+                 * so keep the original entry by value before defining. */
+                const VarInfo original_info =
+                    original ? *original : VarInfo{};
                 target.define(path, type, true);
                 target.vars[path].declared =
-                    original->declared ? original->declared : original->type;
+                    original_info.declared ? original_info.declared
+                                           : original_info.type;
             } else {
                 VarInfo info;
                 info.type = type;

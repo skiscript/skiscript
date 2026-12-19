@@ -4,9 +4,61 @@ namespace ski {
 namespace typecheck {
 namespace detail {
 
+namespace {
+
+bool is_null_literal(const struct ast *node) {
+    if (!node || node->nodetype != 'V')
+        return false;
+    const struct value_t *value = ((const struct val *)node)->val;
+    return value && value->type == T_null;
+}
+
+/* Record include/exclude facts for one path, keeping the pre-narrowing type
+ * so a later overlay can restore it. */
+void add_null_fact(NarrowFacts &facts, const std::string &path,
+                   const TypeNode *original, bool include) {
+    if (!original)
+        return;
+    const TypeNode *null_type = type_builtin(TYPE_NULL);
+    if (include)
+        facts.positive[path].push_back(null_type);
+    else
+        facts.negative[path].push_back(null_type);
+    facts.originals[path] = original;
+}
+
+} // namespace
+
 bool Checker::check_condition(struct ast *cond, Env &env, NarrowFacts &positive, NarrowFacts &negative){
     if (!cond)
         return true;
+    if (cond->nodetype == '3' || cond->nodetype == '4') {
+        /* x != null / x == null: the true branch either excludes or keeps
+         * only null, the false branch is the opposite. */
+        struct ast *operand = nullptr;
+        if (is_null_literal(cond->l))
+            operand = cond->r;
+        else if (is_null_literal(cond->r))
+            operand = cond->l;
+        std::string path;
+        if (operand && narrow_path(operand, path)) {
+            const bool simple = path.find('.') == std::string::npos;
+            const TypeNode *original = nullptr;
+            if (simple) {
+                const VarInfo *info = env.lookup(path);
+                if (info)
+                    original = info->type;
+            } else {
+                original = infer(operand, env);
+            }
+            const bool equality = cond->nodetype == '4';
+            add_null_fact(equality ? positive : negative, path, original,
+                          true);
+            add_null_fact(equality ? negative : positive, path, original,
+                          false);
+        }
+        return check_expr(cond, type_any(), env, false, false);
+    }
     if (cond->nodetype == 'k') {
         const struct is_node *node = (const struct is_node *)cond;
         std::string path;
@@ -71,6 +123,21 @@ bool Checker::check_condition(struct ast *cond, Env &env, NarrowFacts &positive,
         merge_facts(negative, right_negative);
         /* A true || may come from either side, so narrow nothing. */
         return true;
+    }
+    /* Truthiness: a truthy value is never null.  A falsy one may still be a
+     * zero or empty value, so the negative branch stays unconstrained. */
+    std::string path;
+    if (narrow_path(cond, path)) {
+        const bool simple = path.find('.') == std::string::npos;
+        const TypeNode *original = nullptr;
+        if (simple) {
+            const VarInfo *info = env.lookup(path);
+            if (info)
+                original = info->type;
+        } else {
+            original = infer(cond, env);
+        }
+        add_null_fact(positive, path, original, false);
     }
     return check_expr(cond, type_any(), env, false, false);
 }

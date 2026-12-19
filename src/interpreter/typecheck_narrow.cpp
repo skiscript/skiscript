@@ -58,8 +58,15 @@ const TypeNode *narrow_include(const TypeNode *type,
 
 const TypeNode *narrow_exclude(const TypeNode *type,
                                const TypeNode *pattern) {
-    if (!type || type->kind == TYPE_ANY || type->nullable)
+    if (!type || type->kind == TYPE_ANY)
         return type;
+    if (type->nullable) {
+        /* Excluding null from `T?` leaves `T`; excluding anything else
+         * keeps null possible. */
+        if (pattern && pattern->kind == TYPE_NULL)
+            return non_null_type(type);
+        return type;
+    }
     if (type->kind == TYPE_UNION) {
         std::vector<const TypeNode *> kept;
         for (const TypeNode *member : type->args) {

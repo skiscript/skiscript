@@ -149,20 +149,19 @@
 `expected number, got union[int, float]`，非数值成员仍报
 `expected number, got string`。
 
-**8.3.2 `match` 表达式的结果。** `NODE_MATCH` 在 `infer` 中只绑定模式，
-固定返回 `any`（`typecheck_infer.cpp:946`），即使各 arm 都有具体结果。
-期望：`join_types` 各 arm 的结果，并在 arm 内复用语句 match 的
-subject 收窄。
+**8.3.2 `match` 表达式的结果。** **已实现**：`NODE_MATCH` 在 `infer` 中
+绑定模式后推断各 arm 的值（块体取最后一条语句），并用 `join_types`
+合并；语句 match 的 subject 收窄尚未复用到表达式 arm。
 
 **8.3.3 union 上的成员 / 下标 / 方法 / 可选链。**
 
-- **已实现下标分发**：`x: list[int] | dict[int, string]; x[0]` 得到
-  `int | string`；任一成员无法下标时保持 `any`。
-- 仍缺：`x.f`、`x.m`、`x?.f` 在 `x` 为 `A | B` 或 `A?` 时得到 `any`
-  （`field_type`、`method_value_type`、`iterable_element` 均无 union
-  分支；`?.` 对 `any` 再取可空仍是 `any`）。
-- 可空是最常见的形式：`x: A?; x.f` 目前是 `any`，`x != null` 之后
-  也不会收窄。
+- **已实现**：下标、字段、方法、迭代都按 union 成员分发：
+  `list[int] | dict[int, string]` 的 `x[0]` 得到 `int | string`，
+  `A | B` 的 `x.f` / `x.m` 得到成员结果的合并，
+  `for v in (list[int] | list[string])` 的元素是 `int | string`；
+- null 成员在成员访问时被跳过（它是错误路径），因此 `A?` 的 `x.f`
+  得到 `A.f`，`x?.f` 再叠加可空；
+- 任一成员无法提供该成员/方法时结果保持 `any`。
 
 **8.3.4 空容器。** `let xs = []; xs.append(1); xs[0]` 的元素一直是
 `any`（`typecheck_infer.cpp:133` 的 list 字面量与 append 不更新类型）。
@@ -175,19 +174,18 @@ subject 收窄。
 
 ### 8.4 控制流收窄
 
-- `if x != null` / `if x == null`：`check_condition` 只识别 `is`、
-  `!`、`&&`、`||`（`typecheck_expr.cpp:7`），null 比较不收窄；
-- `if x { ... }`：真值判断不收窄可空 / 零值；
-- 提前返回：`if x == null { return; }` 之后 `x` 仍是 `int?`（实测报
-  `expected int, got int?`），没有后支配收窄；
-- 三元 `cond ? a : b`：条件中的 `is` 不收窄分支（`typecheck_infer.cpp`
-  的 `'T'`）；
-- `switch (x) { case 1 => ... }`：case 体内 `x` 仍是 `int | string`
-  （实测），不按 case 值收窄；
-- `match` 表达式 arm 不窄化 subject；语句 match 只在 arm 内窄化，
-  结束后不合并；
-- `if` / `match` / `switch` 结束后不合并分支环境，分支内赋值的类型
-  不会流回。
+- **已实现**：`x != null` / `x == null` 收窄（true/false 分支互补）；
+- **已实现**：`if x { ... }` 的真值判断：真分支排除 null，
+  假分支不收窄（可能是 0 / 空串 / false）；
+- **已实现**：提前返回：`if x == null { return; }` 之后的语句按
+  未终止分支的事实收窄（`stmt_terminates` 覆盖 return / 失败 /
+  break / continue / goto / 嵌套块 / 双分支 if）；
+- **已实现**：三元 `cond ? a : b` 用条件事实检查两个分支；
+- 仍缺：`switch (x) { case 1 => ... }` 不按 case 值收窄；
+- 仍缺：`match` 表达式 arm 不窄化 subject；语句 match 只在 arm 内
+  窄化，结束后不合并；
+- 仍缺：`if` / `match` / `switch` 结束后不合并分支环境（除上文的
+  提前返回），分支内赋值的类型不会流回。
 
 可空收窄和提前返回是使用频率最高、对 LSP 体验最大的两项。
 
@@ -206,9 +204,9 @@ subject 收窄。
 1. union 最小化 + `map_union` 分发助手（已落地：`join_types`、
    运算符、`**`；成员访问 / 下标 / 协议求交仍待接入）；
 2. 隐式 any 来源标记（小改动，建立度量）；
-3. 顶层声明前置扫描（前向引用 / 相互递归）；
-4. `match` 表达式结果合并与 arm 内 subject 收窄；
-5. 可空 / 真值 / 提前返回收窄；
+3. 顶层声明前置扫描（前向引用 / 相互递归，尚未实现）；
+4. `match` 表达式结果合并（已实现；arm 内 subject 收窄待做）；
+5. 可空 / 真值 / 提前返回 / 三元收窄（已实现；switch 待做）；
 6. 内层赋值改为 join 或分支合并；
 7. 模式绑定代入 subject 的泛型实参；
 8. 标量存储检查与 return 对齐；

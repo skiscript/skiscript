@@ -1291,6 +1291,51 @@ def run_cases():
           "}\n",
           stderr="type error: expected list[int], got union[int, string]")
 
+    check("null comparison narrows the value",
+          "func takes_int(v: int) {}\n"
+          "func f(x: int?) { if x != null { takes_int(x); } }\n")
+
+    check("truthiness narrows the value",
+          "func takes_int(v: int) {}\n"
+          "func f(x: int?) { if x { takes_int(x); } }\n")
+
+    check("early return narrows the rest of the block",
+          "func takes_int(v: int) {}\n"
+          "func f(x: int?) { if x == null { return; } takes_int(x); }\n")
+
+    check("ternary narrows its branches",
+          "struct A { f: int; }\n"
+          "func takes_string(v: string) {}\n"
+          "func f(x: A | string) {\n"
+          "  let y = (x is A) ? x.f : 0;\n"
+          "  takes_string(y);\n"
+          "}\n",
+          stderr="type error: expected string, got int")
+
+    check("field access distributes over a union",
+          "struct A { f: int; }\n"
+          "struct B { f: int; }\n"
+          "func takes_string(v: string) {}\n"
+          "func f(x: A | B) { takes_string(x.f); }\n",
+          stderr="type error: expected string, got int")
+
+    check("iteration distributes over a union",
+          "func f(x: list[int] | list[string]) {\n"
+          "  for v in x { let z: list[int] = v; }\n"
+          "}\n",
+          stderr="type error: expected list[int], got union[int, string]")
+
+    check("match expression joins arm results",
+          "enum E { A; B; }\n"
+          "func f(e: E): list[int] {\n"
+          "  let x = match (e) {\n"
+          "    case E.A => [1];\n"
+          "    case E.B => [\"s\"];\n"
+          "  };\n"
+          "  return x;\n"
+          "}\n",
+          stderr="type error: expected list[int], got list[union[int, string]]")
+
     check("binary operator distributes over a union",
           "func takes_string(v: string) {}\n"
           "func f(x: int | string) {\n"
