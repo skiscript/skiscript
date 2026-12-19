@@ -227,6 +227,7 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
             type_from_constraint(def->method_self_type);
     Env local;
     local.parent = &env;
+    local.flow_boundary = true;
     const bool expected_signature =
         expected && type_is_function_signature(expected);
     /* Context is authoritative when present; otherwise run the constraint
@@ -606,6 +607,7 @@ const TypeNode *Checker::function_type_from_def(struct funcdef *def, Env &env, c
 
     Env local;
     local.parent = &env;
+    local.flow_boundary = true;
     index = 0;
     for (struct symlist *item = def->sl; item; item = item->next) {
         const char *name =

@@ -118,7 +118,7 @@ strict 模式在 `let` / `const` 声明处报告
 | `for v in (list[int] \| list[string])` | **已实现**：`iterable_element` 按 union 成员分发 | `int \| string` |
 | `let Box { value } = b;`（`b: Box[int]`） | **已实现**：用 subject 的实例参数实例化模式字段类型 | `int` |
 | `expr on error (e) { ... }` | **已实现**：`e` 为 `error`，handler 体总会被检查，结果 join handler 尾部类型 | 未知 handler 结果仍回退 `any` |
-| 内层作用域赋值 | **已实现**：与既有类型 `join`（如 `int` 与 `string` → `int \| string`），不再直接降为 `any` | 分支合并仍待做 |
+| 内层作用域赋值 | **已实现**：`if` / `else`、`switch`、`match` 分支结束后合并状态（终止分支不流入；无 `else` / `default` 保留原路径；循环体与进入前状态 join），不再直接降为 `any` | 分支合并已完成；流敏感分支分析覆盖赋值与路径 facts |
 
 ### 8.3 表达式推导
 
@@ -187,8 +187,12 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
 - **已实现**：`switch (x) { case 1 => ... }` 按字面量 case 值收窄，`default` 排除全部已列出的 case 类型；
 - **已实现**：`match` 表达式 arm 与语句 match 共用 subject 收窄；
   但 match 结束后仍不合并分支环境；
-- 仍缺：`if` / `match` / `switch` 结束后不合并分支环境（除上文的
-  提前返回），分支内赋值的类型不会流回。
+- **已实现**：`if` / `else`、`switch`（区分是否有 `default`）、`match`
+  arm、三元表达式与循环体结束后都会合并分支环境：先对每个分支的状态做
+  快照，在分支内非固定变量赋值按线性路径替换类型，结束后按是否可到达
+  继续点合并（终止分支不流入；无 `else` / 无 `default` / 非全覆盖 `match`
+  保留原路径；循环体与进入前状态 join）；`match` / `if` 内的嵌套分支递归
+  合并，Narrowed 字段路径 facts 在任一分支失效后丢弃；
 
 ### 8.7 检查阶段与顺序
 
@@ -225,7 +229,7 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
 3. 顶层声明前置扫描（前向引用 / 相互递归）：lint / LSP 已改为解析完整文件后统一检查；`let` 的前向引用与未注解返回值仍需后续处理；
 4. `match` 表达式结果合并与 arm 内 subject 收窄（已实现）；
 5. 可空 / 真值 / 提前返回 / 三元 / switch 收窄（已实现）；
-6. 内层赋值改为 join（已实现）；分支合并仍待做；
+6. 内层赋值与分支合并（已实现：`if` / `else`、`switch`、`match`、三元与循环体合并分支状态）；
 7. 模式绑定代入 subject 的泛型实参（已实现）；
 8. 标量存储检查与 return 对齐（已落地：`type_store_relation`）；
 9. 其余局部项：递归 lambda 的无注解场景（空容器已决定不做；递归

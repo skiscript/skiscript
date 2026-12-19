@@ -456,6 +456,14 @@ struct Checker : public BuiltinContext {
 
     bool check_stmt(struct ast *stmt, Env &env);
 
+    /* Snapshot/restore the mutable variable environment chain and merge
+     * branch final states back into the outer scopes. */
+    EnvState snapshot_env_state(Env &env);
+    void install_env_state(const EnvState &state);
+    void merge_env_states(const EnvState &base,
+                          const std::vector<EnvState> &branches,
+                          bool include_base);
+
     const TypeNode *infer(struct ast *expr, Env &env) override;
 };
 

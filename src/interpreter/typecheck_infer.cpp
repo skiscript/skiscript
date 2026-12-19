@@ -991,14 +991,24 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
             NarrowFacts negative;
             if (!check_condition(flow->cond, env, positive, negative))
                 return type_any();
+            EnvState base = snapshot_env_state(env);
             Env then_env;
             then_env.parent = &env;
+            then_env.flow_region = true;
             apply_narrow_facts(then_env, env, positive);
             const TypeNode *then_type = infer(flow->tl, then_env);
+            EnvState then_state = snapshot_env_state(env);
+            install_env_state(base);
             Env else_env;
             else_env.parent = &env;
+            else_env.flow_region = true;
             apply_narrow_facts(else_env, env, negative);
             const TypeNode *else_type = infer(flow->el, else_env);
+            EnvState else_state = snapshot_env_state(env);
+            std::vector<EnvState> states;
+            states.push_back(std::move(then_state));
+            states.push_back(std::move(else_state));
+            merge_env_states(base, states, false);
             return join_types(then_type, else_type);
         }
         case 'w': {
@@ -1040,11 +1050,16 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
                 (const struct match_node *)expr;
             const TypeNode *subject = infer(match->expr, env);
             std::vector<const TypeNode *> excluded;
+            EnvState base = snapshot_env_state(env);
+            bool has_catch_all = false;
+            std::vector<EnvState> states;
             const TypeNode *result = nullptr;
             for (const struct match_arm *arm =
                      (const struct match_arm *)match->arms;
                  arm; arm = (const struct match_arm *)arm->next) {
+                install_env_state(base);
                 Env child;
+                child.flow_region = true;
                 const struct pattern_node *type_pattern =
                     prepare_match_arm(match->expr, subject, arm, excluded,
                                       env, child);
@@ -1061,6 +1076,18 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
                 const TypeNode *arm_type =
                     body ? infer(body, child) : type_any();
                 result = join_types(result, arm_type);
+                if (!arm->guard) {
+                    const struct ast *pattern = arm->pattern;
+                    const struct pattern_node *node =
+                        pattern ? (const struct pattern_node *)pattern
+                                : nullptr;
+                    if (!pattern ||
+                        (node->nodetype == NODE_PATTERN_BINDING &&
+                         (!node->name ||
+                          std::strcmp(node->name, "_") == 0)))
+                        has_catch_all = true;
+                }
+                states.push_back(snapshot_env_state(env));
                 if (type_pattern && type_pattern->type && !arm->guard) {
                     const TypeNode *pattern =
                         type_from_constraint(type_pattern->type);
@@ -1068,6 +1095,7 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
                         excluded.push_back(pattern);
                 }
             }
+            merge_env_states(base, states, !has_catch_all);
             return result ? result : type_any();
         }
         case 'o': {

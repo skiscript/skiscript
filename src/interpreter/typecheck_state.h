@@ -61,6 +61,12 @@ struct Env {
     std::unordered_map<std::string, VarInfo> vars;
     /* Type facts for stable field paths such as "p.x". */
     std::unordered_map<std::string, VarInfo> narrowed_paths;
+    /* Branch/loop body state: assignments inside may replace outer inferred
+     * variable types instead of joining immediately with the pre-branch type;
+     * the construct merges its branch states explicitly when it finishes.
+     * Function-like boundaries stop that change from leaking into closures. */
+    bool flow_region = false;
+    bool flow_boundary = false;
 
     VarInfo *lookup(const std::string &name) {
         for (Env *env = this; env; env = env->parent) {
@@ -106,6 +112,24 @@ struct Env {
         vars[name] = info;
     }
 };
+
+inline bool flow_replaces_writes(const Env &env) {
+    for (const Env *scope = &env; scope; scope = scope->parent) {
+        if (scope->flow_region)
+            return true;
+        if (scope->flow_boundary)
+            return false;
+    }
+    return false;
+}
+
+struct EnvStateLayer {
+    Env *scope = nullptr;
+    std::unordered_map<std::string, VarInfo> vars;
+    std::unordered_map<std::string, VarInfo> narrowed_paths;
+};
+
+using EnvState = std::vector<EnvStateLayer>;
 
 /* Imported namespace aliases, keyed by source name. */
 extern std::unordered_map<

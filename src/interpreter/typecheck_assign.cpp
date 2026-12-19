@@ -46,9 +46,10 @@ bool Checker::check_assignment(struct ast *target, struct ast *&value, Env &env,
                 return false;
             if (owner) {
                 VarInfo &assigned = owner->vars[name ? name : ""];
-                /* A nested assignment may not run (branch, closure), so the
-                 * owner keeps both possibilities instead of degrading. */
-                assigned.type = owner == &env
+                /* A nested assignment may not run (closure / legacy nested
+                 * scope), so the owner keeps both possibilities; managed flow
+                 * regions merge their branch states explicitly. */
+                assigned.type = owner == &env || flow_replaces_writes(env)
                                     ? result
                                     : join_types(assigned.type, result);
                 assigned.declared = nullptr;
@@ -63,7 +64,7 @@ bool Checker::check_assignment(struct ast *target, struct ast *&value, Env &env,
             value ? infer(value, env) : type_any();
         if (owner) {
             VarInfo &assigned = owner->vars[name ? name : ""];
-            assigned.type = owner == &env
+            assigned.type = owner == &env || flow_replaces_writes(env)
                                 ? rhs
                                 : join_types(assigned.type, rhs);
             assigned.declared = nullptr;

@@ -96,6 +96,125 @@ bool stmt_terminates(const struct ast *stmt) {
 
 } // namespace
 
+namespace {
+
+bool var_info_equal(const VarInfo &a, const VarInfo &b) {
+    return a.type == b.type && a.declared == b.declared &&
+           a.fixed == b.fixed && a.exported == b.exported &&
+           a.readonly == b.readonly && a.implicit_any == b.implicit_any;
+}
+
+} // namespace
+
+EnvState Checker::snapshot_env_state(Env &env){
+    EnvState state;
+    for (Env *scope = &env; scope; scope = scope->parent) {
+        EnvStateLayer layer;
+        layer.scope = scope;
+        layer.vars = scope->vars;
+        layer.narrowed_paths = scope->narrowed_paths;
+        state.push_back(std::move(layer));
+    }
+    return state;
+}
+
+void Checker::install_env_state(const EnvState &state){
+    for (const EnvStateLayer &layer : state) {
+        layer.scope->vars = layer.vars;
+        layer.scope->narrowed_paths = layer.narrowed_paths;
+    }
+}
+
+void Checker::merge_env_states(const EnvState &base,
+                               const std::vector<EnvState> &branches,
+                               bool include_base){
+    if (branches.empty()) {
+        install_env_state(base);
+        return;
+    }
+    for (std::size_t i = 0; i < base.size(); ++i) {
+        Env *scope = base[i].scope;
+        std::vector<const EnvStateLayer *> layers;
+        bool aligned = true;
+        for (const EnvState &state : branches) {
+            if (i >= state.size() || state[i].scope != scope) {
+                aligned = false;
+                break;
+            }
+            layers.push_back(&state[i]);
+        }
+        if (!aligned)
+            continue;
+        std::unordered_set<std::string> keys;
+        for (const auto &entry : base[i].vars)
+            keys.insert(entry.first);
+        for (const EnvStateLayer *layer : layers)
+            for (const auto &entry : layer->vars)
+                keys.insert(entry.first);
+        std::unordered_map<std::string, VarInfo> merged_vars;
+        for (const std::string &key : keys) {
+            auto base_it = base[i].vars.find(key);
+            VarInfo info;
+            bool have_info = false;
+            if (base_it != base[i].vars.end()) {
+                info = base_it->second;
+                have_info = true;
+            }
+            const TypeNode *joined = nullptr;
+            bool any_implicit = false;
+            if (include_base && base_it != base[i].vars.end()) {
+                joined = base_it->second.type;
+                any_implicit = base_it->second.implicit_any;
+            }
+            for (const EnvStateLayer *layer : layers) {
+                auto it = layer->vars.find(key);
+                const VarInfo *value =
+                    it != layer->vars.end()
+                        ? &it->second
+                        : (base_it != base[i].vars.end() ? &base_it->second
+                                                         : nullptr);
+                if (!value)
+                    continue;
+                joined = joined ? join_types(joined, value->type)
+                                : value->type;
+                any_implicit = any_implicit || value->implicit_any;
+                if (!have_info) {
+                    info = *value;
+                    have_info = true;
+                }
+            }
+            if (!have_info)
+                continue;
+            if (!joined)
+                joined = info.type;
+            info.type = joined;
+            info.implicit_any =
+                joined && joined->kind == TYPE_ANY ? any_implicit : false;
+            merged_vars[key] = info;
+        }
+        scope->vars = std::move(merged_vars);
+
+        /* Keep a narrowed-path fact only when every contributing branch
+         * preserves it unchanged; any invalidation or narrowing difference
+         * falls back to the underlying variable type. */
+        std::unordered_map<std::string, VarInfo> merged_paths;
+        for (const auto &entry : base[i].narrowed_paths) {
+            bool keep = true;
+            for (const EnvStateLayer *layer : layers) {
+                auto it = layer->narrowed_paths.find(entry.first);
+                if (it == layer->narrowed_paths.end() ||
+                    !var_info_equal(it->second, entry.second)) {
+                    keep = false;
+                    break;
+                }
+            }
+            if (keep)
+                merged_paths[entry.first] = entry.second;
+        }
+        scope->narrowed_paths = std::move(merged_paths);
+    }
+}
+
 bool Checker::check_stmt(struct ast *stmt, Env &env){
     if (!stmt)
         return true;
@@ -215,18 +334,43 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
             NarrowFacts negative;
             if (!check_condition(f->cond, env, positive, negative))
                 return false;
-            Env then_env;
-            then_env.parent = &env;
-            apply_narrow_facts(then_env, env, positive);
-            Env else_env;
-            else_env.parent = &env;
-            apply_narrow_facts(else_env, env, negative);
             const bool then_terminates = stmt_terminates(f->tl);
             const bool else_terminates = stmt_terminates(f->el);
-            if (!check_stmt(f->tl, then_env))
+            EnvState base = snapshot_env_state(env);
+            Env then_env;
+            then_env.parent = &env;
+            then_env.flow_region = true;
+            apply_narrow_facts(then_env, env, positive);
+            if (!check_stmt(f->tl, then_env)) {
+                install_env_state(base);
                 return false;
-            if (!check_stmt(f->el, else_env))
-                return false;
+            }
+            EnvState then_state = snapshot_env_state(env);
+            install_env_state(base);
+            EnvState else_state;
+            if (f->el) {
+                Env else_env;
+                else_env.parent = &env;
+                else_env.flow_region = true;
+                apply_narrow_facts(else_env, env, negative);
+                if (!check_stmt(f->el, else_env)) {
+                    install_env_state(base);
+                    return false;
+                }
+                else_state = snapshot_env_state(env);
+            }
+            std::vector<EnvState> states;
+            if (!then_terminates)
+                states.push_back(std::move(then_state));
+            if (f->el) {
+                if (!else_terminates)
+                    states.push_back(std::move(else_state));
+                merge_env_states(base, states, false);
+            } else {
+                /* No else branch: the fall-through path keeps the pre-if
+                 * variable types joined with the then-branch state. */
+                merge_env_states(base, states, true);
+            }
             /* The continuation is only reached through the branch that did
              * not terminate, so its facts hold afterwards. */
             if (then_terminates && !else_terminates)
@@ -241,10 +385,21 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
             NarrowFacts negative;
             if (!check_condition(f->cond, env, positive, negative))
                 return false;
+            EnvState base = snapshot_env_state(env);
             Env child;
             child.parent = &env;
+            child.flow_region = true;
             apply_narrow_facts(child, env, positive);
-            return check_stmt(f->tl, child);
+            if (!check_stmt(f->tl, child)) {
+                install_env_state(base);
+                return false;
+            }
+            EnvState body_state = snapshot_env_state(env);
+            std::vector<EnvState> states;
+            states.push_back(std::move(body_state));
+            /* The loop body may run zero times. */
+            merge_env_states(base, states, true);
+            return true;
         }
         case 'E': {
             struct flow *f = (struct flow *)stmt;
@@ -258,11 +413,23 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
             struct forloop *f = (struct forloop *)stmt;
             Env child;
             child.parent = &env;
-            return check_stmt(f->init, child) &&
-                   check_expr(f->cond, type_any(), child, false,
-                              false) &&
-                   check_stmt(f->step, child) &&
-                   check_stmt(f->body, child);
+            if (!check_stmt(f->init, child))
+                return false;
+            if (!check_expr(f->cond, type_any(), child, false, false))
+                return false;
+            EnvState base = snapshot_env_state(env);
+            child.flow_region = true;
+            if (!check_stmt(f->step, child) ||
+                !check_stmt(f->body, child)) {
+                install_env_state(base);
+                return false;
+            }
+            EnvState body_state = snapshot_env_state(env);
+            std::vector<EnvState> states;
+            states.push_back(std::move(body_state));
+            /* Step/body may not run at all. */
+            merge_env_states(base, states, true);
+            return true;
         }
         case 'F': {
             struct forinloop *f = (struct forinloop *)stmt;
@@ -342,6 +509,20 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
             if (!element)
                 element = type_any();
 
+            EnvState base = snapshot_env_state(env);
+            auto run_body = [&](Env &body_env) -> bool {
+                body_env.flow_region = true;
+                if (!check_stmt(f->body, body_env)) {
+                    install_env_state(base);
+                    return false;
+                }
+                EnvState body_state = snapshot_env_state(env);
+                std::vector<EnvState> states;
+                states.push_back(std::move(body_state));
+                /* A for-in body may run zero times. */
+                merge_env_states(base, states, true);
+                return true;
+            };
             Env child;
             child.parent = &env;
             if (f->value_name) {
@@ -354,7 +535,7 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
                                                   : type_any();
                     child.define(f->name ? f->name : "", key, fixed);
                     child.define(f->value_name, value, fixed);
-                    return check_stmt(f->body, child);
+                    return run_body(child);
                 }
                 if (!user_iterable &&
                     (iterable_source->kind == TYPE_ANY ||
@@ -364,7 +545,7 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
                     child.define(f->name ? f->name : "",
                                  type_any(), fixed);
                     child.define(f->value_name, type_any(), fixed);
-                    bool ok = check_stmt(f->body, child);
+                    bool ok = run_body(child);
                     if (ok)
                         rewrite_pair_forin(f);
                     return ok;
@@ -389,13 +570,13 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
                 child.define(f->name ? f->name : "",
                              element->args[0], fixed);
                 child.define(f->value_name, element->args[1], fixed);
-                bool ok = check_stmt(f->body, child);
+                bool ok = run_body(child);
                 if (ok)
                     rewrite_pair_forin(f);
                 return ok;
             }
             child.define(f->name ? f->name : "", element, fixed);
-            return check_stmt(f->body, child);
+            return run_body(child);
         }
         case 'S': {
             struct switch_node *s = (struct switch_node *)stmt;
@@ -411,6 +592,11 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
                 simple_subject ? env.lookup(subject_path) : nullptr;
             const TypeNode *subject =
                 subject_info ? subject_info->type : nullptr;
+            const TypeNode *subject_declared =
+                subject_info
+                    ? (subject_info->declared ? subject_info->declared
+                                              : subject_info->type)
+                    : nullptr;
 
             /* Types of all case values; `default` excludes all of them. */
             std::unordered_map<const struct case_node *,
@@ -450,10 +636,17 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
                 }
                 case_types[c] = std::move(types);
             }
+            EnvState base = snapshot_env_state(env);
+            bool has_default = false;
+            std::vector<EnvState> states;
             for (struct case_node *c = (struct case_node *)s->cases; c;
                  c = (struct case_node *)c->next) {
+                if (!c->values)
+                    has_default = true;
+                install_env_state(base);
                 Env child;
                 child.parent = &env;
+                child.flow_region = true;
                 if (subject && has_subject_path) {
                     const TypeNode *narrowed = subject;
                     if (c->values) {
@@ -467,9 +660,7 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
                         if (simple_subject) {
                             child.define(subject_path, narrowed, true);
                             child.vars[subject_path].declared =
-                                subject_info->declared
-                                    ? subject_info->declared
-                                    : subject_info->type;
+                                subject_declared;
                         } else {
                             VarInfo info;
                             info.type = narrowed;
@@ -479,26 +670,51 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
                         }
                     }
                 }
-                if (!check_stmt(c->body, child))
+                if (!check_stmt(c->body, child)) {
+                    install_env_state(base);
                     return false;
+                }
+                if (!stmt_terminates(c->body))
+                    states.push_back(snapshot_env_state(env));
             }
+            merge_env_states(base, states, !has_default);
             return true;
         }
         case NODE_MATCH: {
             struct match_node *match = (struct match_node *)stmt;
             const TypeNode *subject = infer(match->expr, env);
             std::vector<const TypeNode *> excluded;
+            EnvState base = snapshot_env_state(env);
+            bool has_catch_all = false;
+            std::vector<EnvState> states;
             for (struct match_arm *arm =
                      (struct match_arm *)match->arms;
                  arm; arm = (struct match_arm *)arm->next) {
+                install_env_state(base);
                 Env child;
+                child.flow_region = true;
                 const struct pattern_node *type_pattern =
                     prepare_match_arm(match->expr, subject, arm,
                                       excluded, env, child);
                 if (!check_expr(arm->guard, type_any(), child, false,
                                 false) ||
-                    !check_stmt(arm->body, child))
+                    !check_stmt(arm->body, child)) {
+                    install_env_state(base);
                     return false;
+                }
+                if (!arm->guard) {
+                    const struct ast *pattern = arm->pattern;
+                    const struct pattern_node *node =
+                        pattern ? (const struct pattern_node *)pattern
+                                : nullptr;
+                    if (!pattern ||
+                        (node->nodetype == NODE_PATTERN_BINDING &&
+                         (!node->name ||
+                          std::strcmp(node->name, "_") == 0)))
+                        has_catch_all = true;
+                }
+                if (!stmt_terminates(arm->body))
+                    states.push_back(snapshot_env_state(env));
                 if (type_pattern && type_pattern->type && !arm->guard) {
                     const TypeNode *pattern =
                         type_from_constraint(type_pattern->type);
@@ -506,6 +722,7 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
                         excluded.push_back(pattern);
                 }
             }
+            merge_env_states(base, states, !has_catch_all);
             return true;
         }
         case 'R': {

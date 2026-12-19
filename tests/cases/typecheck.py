@@ -1446,6 +1446,78 @@ def run_cases():
           "}\n",
           stderr="type error: expected string, got union[int, string]")
 
+    check("if else merges branch assignment types",
+          "func takes_bool(v: bool) {}\n"
+          "func f(c: bool) {\n"
+          "  let x = 1;\n"
+          "  if c { x = \"s\"; } else { x = 2.5; }\n"
+          "  takes_bool(x);\n"
+          "}\n",
+          stderr="type error: expected bool, got union[string, float]")
+
+    check("if else both assigning the same type drops the old type",
+          "func takes_bool(v: bool) {}\n"
+          "func f(c: bool) {\n"
+          "  let x = \"start\";\n"
+          "  if c { x = 1; } else { x = 2; }\n"
+          "  takes_bool(x);\n"
+          "}\n",
+          stderr="type error: expected bool, got int")
+
+    check("terminating branch does not flow assignments into the continuation",
+          "func takes_string(v: string) {}\n"
+          "func f(c: bool) {\n"
+          "  let x = 1;\n"
+          "  if c { x = \"s\"; return; }\n"
+          "  takes_string(x);\n"
+          "}\n",
+          stderr="type error: expected string, got int")
+
+    check("switch default merges branch assignment types",
+          "func takes_bool(v: bool) {}\n"
+          "func f(n: int) {\n"
+          "  let x = 1;\n"
+          "  switch (n) {\n"
+          "    case 1 => x = \"s\";\n"
+          "    default => x = 2.5;\n"
+          "  }\n"
+          "  takes_bool(x);\n"
+          "}\n",
+          stderr="type error: expected bool, got union[string, float]")
+
+    check("switch without default keeps the unmatched type",
+          "func takes_bool(v: bool) {}\n"
+          "func f(n: int) {\n"
+          "  let x = 1;\n"
+          "  switch (n) {\n"
+          "    case 1 => x = \"s\";\n"
+          "    case 2 => x = 2.5;\n"
+          "  }\n"
+          "  takes_bool(x);\n"
+          "}\n",
+          stderr="type error: expected bool, got union[int, string, float]")
+
+    check("match statement merges branch assignment types",
+          "func takes_bool(v: bool) {}\n"
+          "func f(n: int) {\n"
+          "  let x = 1;\n"
+          "  match (n) {\n"
+          "    case 1 => { x = \"s\"; }\n"
+          "    default => { x = 2.5; }\n"
+          "  };\n"
+          "  takes_bool(x);\n"
+          "}\n",
+          stderr="type error: expected bool, got union[string, float]")
+
+    check("loop body assignment is joined with the pre-loop type",
+          "func takes_bool(v: bool) {}\n"
+          "func f(c: bool) {\n"
+          "  let x = 1;\n"
+          "  while c { x = \"s\"; break; }\n"
+          "  takes_bool(x);\n"
+          "}\n",
+          stderr="type error: expected bool, got union[int, string]")
+
     check("switch narrows the subject in a case",
           "func takes_string(v: string) {}\n"
           "func f(x: int | string) {\n"
