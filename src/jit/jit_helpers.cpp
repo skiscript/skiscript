@@ -1483,7 +1483,10 @@ extern "C" SKI_JIT_SYSV value_t *ski_jit_closure(
                 jit_capture_upvalue(ts, def, proto, frame_values, name));
         }
     }
-    return newfuncval(constant.function, closure, std::move(upvalues));
+    value_t *result =
+        newfuncval(constant.function, closure, std::move(upvalues));
+    type_env_capture(((struct func_value_t *)result)->def.get());
+    return result;
 }
 
 extern "C" SKI_JIT_SYSV void ski_jit_push_scope() { ski_vm_eval_pushscope(); }
@@ -3035,7 +3038,7 @@ extern "C" SKI_JIT_SYSV int ski_jit_enter(ski::jit::thread_state *ts,
                 ? args[0]
                 : nullptr,
             def && def->code ? def->code.get() : nullptr,
-            pending_type_args);
+            pending_type_args, def ? &def->type_env : nullptr);
     }
 
     /*

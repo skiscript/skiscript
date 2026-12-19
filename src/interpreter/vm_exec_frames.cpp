@@ -195,7 +195,8 @@ bool Executor::try_tail_call(value_t *callee, value_t **args, size_t argc){
     setup_frame_scopes();
     /* The tail call reuses this frame: replace its type environment. */
     type_env_truncate(saved_states_.back().type_env_depth);
-    type_env_push(code->is_method && argc > 0 ? args[0] : nullptr);
+    type_env_push(code->is_method && argc > 0 ? args[0] : nullptr, code,
+                  nullptr, &current_def_->type_env);
     if (!bind_fast_arguments(code, args, argc))
         return false;
     if (diag_frames_ < 64) {

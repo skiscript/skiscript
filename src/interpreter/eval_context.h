@@ -10,7 +10,9 @@
 #include <vector>
 
 struct ast;
+struct function_def;
 struct type_constraint;
+struct type_env_capture;
 
 /*
  * Runtime type-parameter environment of one call frame.  Bindings map a
@@ -42,8 +44,12 @@ bool type_env_push(const struct value_t *receiver = nullptr,
                    const struct function_code *code = nullptr,
                    const std::vector<std::shared_ptr<
                        const struct type_constraint>> *explicit_args =
+                       nullptr,
+                   const std::vector<struct type_env_capture> *captured =
                        nullptr);
 void type_env_pop();
+/* Snapshot the bindings of the current frame onto a closure. */
+void type_env_capture(struct function_def *def);
 std::size_t type_env_depth();
 /* Identity of the innermost frame, or 0 when the environment is empty. */
 std::uint64_t type_env_frame_id();
@@ -59,8 +65,10 @@ struct type_env_guard {
         const struct value_t *receiver = nullptr,
         const struct function_code *code = nullptr,
         const std::vector<std::shared_ptr<const struct type_constraint>>
-            *explicit_args = nullptr)
-        : pushed_(type_env_push(receiver, code, explicit_args)) {}
+            *explicit_args = nullptr,
+        const std::vector<struct type_env_capture> *captured = nullptr)
+        : pushed_(type_env_push(receiver, code, explicit_args,
+                                captured)) {}
     ~type_env_guard() {
         if (pushed_)
             type_env_pop();

@@ -29,6 +29,7 @@ ref / weak 句柄           实例（目标失效后仍保留）
 函数代码                  generic_params + generic_constraints
 Proto（跨线程）           完整类型文本、类型变量名、泛型参数与约束
 调用帧                    TypeLevel TypeEnv（接收者实例 + 显式实参）
+闭包                      定义帧 TypeEnv 快照（当前帧；调用时在 callee 绑定之下恢复）
 存储边界                  T 解析后的运行时检查
 字面量                    实参完全已知时附加实例
 相等性                    先比较实例
@@ -39,7 +40,6 @@ Proto（跨线程）           完整类型文本、类型变量名、泛型参�
 
 ```text
 函数值本身                f[int] 求值后不携带 int
-闭包                      不捕获定义帧的 TypeEnv
 部分未知的字面量          任一实参未知即整体擦除
 非 struct 目标的 ref      ref(list[int]) 句柄没有泛型类型表示
 方法级泛型实参            绑定方法值上不保留
@@ -82,6 +82,21 @@ JIT raw async helper      不读调用描述符（有意保留）
 - 调用时在 callee 绑定之下恢复快照；
 - 注意：不进入 GC 环，随闭包释放；
 - 验收：泛型方法返回的回调在内部存储 `T` 时能正确解析。
+
+已实现：
+
+- `function_def::type_env` 保存快照（`type_env_capture` 结构：own 名字 +
+  `shared_ptr<const type_constraint>`），不参与 GC；
+- `type_env_capture()` 只快照**当前帧**（不是整个栈），保持“内层函数看不到
+  外层参数”的隔离语义；同名绑定保留最内层；
+- 恢复发生在 `type_env_push`：快照先入栈，接收者实例和显式实参随后入栈，
+  因此 callee 自己的绑定始终优先；callee 声明的参数名即使未绑定也会遮蔽
+  快照；
+- 覆盖函数字面量的创建路径：AST（`eval.cpp`）、VM（`CLOSURE`）、JIT
+  （`jit_closure`），以及 `_inout.bind` 的函数值复制；
+- 方法值不额外保存快照：方法调用时 `T` 由接收者实例绑定，且方法的
+  `function_def` 在类型定义间共享，不能写入每个值的快照；
+- 跨线程传输未包含快照（见 G5）。
 
 ### G3：绑定 T 时的运行时约束校验
 

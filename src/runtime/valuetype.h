@@ -136,10 +136,22 @@ struct inout_token {
     ~inout_token();
 };
 
+/*
+ * One type-parameter binding captured by a closure.  Plain C++ data: it
+ * never enters the GC graph and is released together with the closure.
+ */
+struct type_env_capture {
+    std::string name;
+    std::shared_ptr<const struct type_constraint> type;
+};
+
 struct function_def {
     std::shared_ptr<function_code> code;
     std::shared_ptr<scope_t> closure;
     std::vector<std::shared_ptr<upvalue_cell>> upvalues;
+    /* Type-parameter bindings visible where this closure was created.
+     * Restored beneath the callee's own bindings on every call. */
+    std::vector<type_env_capture> type_env;
     /* Set on forwarded bodies so Return can publish into the caller slot. */
     std::shared_ptr<inout_token> out_token;
 };

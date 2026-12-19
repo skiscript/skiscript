@@ -185,7 +185,7 @@ static struct value_t *invoke_function_body(
      * while its parameters, body and return value are checked. */
     type_env_guard type_env_guard_(
         def->code->is_method && !args.empty() ? args[0] : nullptr,
-        def->code.get(), type_args);
+        def->code.get(), type_args, &def->type_env);
     eval_push_closure_scope(def->closure);
     int i = 0;
     bool pattern_failed = false;
@@ -565,7 +565,7 @@ static struct value_t *invoke_value(
             jit_receiver = args[0];
         type_env_guard jit_env(
             jit_receiver, jit_def ? jit_def->code.get() : nullptr,
-            type_args);
+            type_args, jit_def ? &jit_def->type_env : nullptr);
         value_t *jit_result = nullptr;
         if (ski_vm_try_jit_call_args(callee, args, &jit_result, type_args))
             return jit_result;

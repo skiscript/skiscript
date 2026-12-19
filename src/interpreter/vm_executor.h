@@ -1223,7 +1223,7 @@ private:
             type_env_guard jit_env(
                 jit_method && argc > 0 ? args[0] : nullptr,
                 jit_def && jit_def->code ? jit_def->code.get() : nullptr,
-                type_args);
+                type_args, jit_def ? &jit_def->type_env : nullptr);
             if (ski_vm_try_jit_call(callee, args, (uint32_t)argc,
                                       &jit_result, type_args)) {
                 if (!jit_result)
@@ -1274,7 +1274,7 @@ private:
          * the explicit type arguments of the call site; the frame is always
          * pushed so callees cannot see caller params. */
         type_env_push(code->is_method && argc > 0 ? args[0] : nullptr, code,
-                      type_args);
+                      type_args, &def->type_env);
         current_def_ = std::move(def);
         proto_ptr_ = proto.get();
         param_pool_safe_ = proto->params_direct &&

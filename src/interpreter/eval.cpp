@@ -666,12 +666,15 @@ struct value_t *eval(struct ast *a) {
                 std::shared_ptr<function_code> code = get_function_code(f);
                 f->moved = 1;
                 ret = newfuncval(code, closure);
+                type_env_capture(((struct func_value_t *)ret)->def.get());
             } else if (isrepeated(name)) {
                 yyerror("symbol repeated %s", name);
             } else {
                 std::shared_ptr<function_code> code = get_function_code(f);
                 struct symbol *sym = newsym(name);
                 sym->val = newfuncval(code, closure);
+                type_env_capture(
+                    ((struct func_value_t *)sym->val)->def.get());
                 sym->exported = f->exported;
                 f->moved = 1;
                 savesym(sym);

@@ -818,7 +818,11 @@ Executor::OpResult Executor::run_function_op(Op op, const Instr &ins) {
                         upvalues.push_back(capture_upvalue(name));
                     }
                 }
-                push(newfuncval(c->function, closure, std::move(upvalues)));
+                value_t *function =
+                    newfuncval(c->function, closure, std::move(upvalues));
+                type_env_capture(
+                    ((struct func_value_t *)function)->def.get());
+                push(function);
                 return OpResult::Continue;
             }
 

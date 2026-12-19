@@ -107,4 +107,17 @@ ts_test("launch carries explicit type arguments", func() {
   ts_true(good.wait());
 });
 
+func make_typed_store[T any](): (any) -> T {
+  return func(v: any): T {
+    let x: T = v;
+    return x;
+  };
+}
+
+ts_test("closure keeps the generic bindings", func() {
+  let store: any = make_typed_store[int]();
+  ts_eq(store(7), 7);
+  ts_error(func() { store("x"); }, "type mismatch");
+});
+
 ts_finish();
