@@ -139,16 +139,31 @@ VM / AST / JIT 下都被 `Hashable` 约束拒绝，`forward[string]` / `forward[
 - 非 struct 目标的 ref：保留泛型类型文本或约束；
 - 接收端无法解析时明确拒绝，而不是静默退化。
 
+**已覆盖可行部分**：struct / enum 实例实参与 Proto 的 `generic_params` /
+`generic_constraints` 已经随传输序列化（`thread_transfer_codec.cpp`、
+`thread_transfer_serialize.cpp`）；函数值与 ref 句柄的传输是运行时有意的
+限制，接收端会明确拒绝并给出说明，而不是静默退化。`Proto` 没有 `ret_type`
+字段（返回类型在 `function_code` 上），函数代码本身不跨线程序列化，因此该条
+不适用。
+
 ### G6：路径审计与测试
 
 - 覆盖 dup / free / snapshot / equal / hash / thread transfer / GC / JIT 帧恢复；
 - 差分测试：AST / VM / JIT 三后端同一程序结果一致；
 - 泄漏与双重释放检查（sanitizer 构建）。
 
+**持续进行**：每个阶段都跑三后端差分、完整语言套件与 JIT smoke/differential。
+本轮用 `-DSKI_SANITIZE=ON`（ASan + UBSan）构建并运行 `generic_meta.ski`
+的 VM / AST / JIT 三种模式，无告警。
+
 ### G7：性能评估
 
 - intern 命中率、实例比较、TypeEnv 压栈、函数值实参的内存占用；
 - 以现有微基准为基线，超过阈值再优化。
+
+**基线（x86-64，`tools/bench_jit.py --repeats 5 --check`）**：JIT 相对 VM
+2.10x（pattern）到 3.87x（fib），门槛通过，暂不需要优化。A64 的性能数据需要
+真机（QEMU 模拟不具参考性），待 macOS/ARM CI 或硬件环境补齐。
 
 ## 5. 验收标准
 
