@@ -59,8 +59,11 @@ struct ast_block_header {
     uint32_t class_index;
     uint64_t reserved;
 };
-static_assert(sizeof(ast_block_header) == kAstAlign,
-              "AST block header must match the arena alignment");
+/* The payload follows the header, so the header size must be a multiple of
+ * the arena alignment to keep payloads aligned.  (max_align_t is 16 on
+ * Linux x86_64 but 8 on macOS arm64, so this is not an equality.) */
+static_assert(sizeof(ast_block_header) % kAstAlign == 0,
+              "AST block header must preserve the arena alignment");
 
 struct ast_chunk {
     ast_chunk *next;
