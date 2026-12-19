@@ -315,3 +315,14 @@ def run_cases():
     assert "expected string, got int" in mutual_recursion.stderr, (
         mutual_recursion.stderr
     )
+
+    forward_let = run_lint(
+        "func takes_string(v: string) {}\n"
+        "func caller() { takes_string(g); }\n"
+        "let g: int = 1;\n",
+        "--typecheck=strict",
+    )
+    assert forward_let.returncode == 1, forward_let.stderr
+    assert "expected string, got int" in forward_let.stderr, (
+        forward_let.stderr
+    )

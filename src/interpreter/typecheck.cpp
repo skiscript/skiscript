@@ -102,6 +102,20 @@ bool check_statement_deferred(struct ast *statement) {
 void run_deferred_checks() {
     std::vector<deferred_statement> pending;
     pending.swap(g_deferred_statements);
+    /* Annotated top-level bindings are registered before the ordered check,
+     * so a statement that precedes the declaration can still see its type.
+     * Unannotated bindings keep their initializer-dependent order. */
+    for (const deferred_statement &item : pending) {
+        if (!item.node || item.node->nodetype != 'D')
+            continue;
+        const struct symdef *def = (const struct symdef *)item.node;
+        if (!def->name || !def->type)
+            continue;
+        VarInfo info;
+        info.type = type_from_constraint(def->type);
+        info.fixed = true;
+        g_persistent_bindings[item.source][def->name] = info;
+    }
     for (deferred_statement &item : pending) {
         diag_source_guard guard;
         diag_set_source_name(item.source);
