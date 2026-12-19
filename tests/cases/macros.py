@@ -662,7 +662,7 @@ def run_cases():
         "P5.1 error stays in the type namespace",
         'import std;\n'
         'let e: error = 1;\n',
-        stderr="variable e expects error, got int",
+        stderr="type error: expected error, got int",
     )
     check(
         "user macro must be declared before use",

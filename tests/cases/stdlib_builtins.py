@@ -3212,7 +3212,7 @@ def run_cases():
           stderr="field x repeated in Point")
     check("struct field initializer type",
           'struct Point { x: int; }\nPoint { x: "bad" }\n',
-          stderr="field x of Point expects int, got string")
+          stderr="type error: expected int, got string")
     check("struct field assignment type",
           'struct Point { x: int; }\nlet p = Point { x: 1 };\np.x = "bad";\n',
           stderr="field x of Point expects int, got string")
@@ -3291,7 +3291,7 @@ def run_cases():
           stdout="0")
     check("struct field default type mismatch",
           'struct S { x: int = "bad"; }\nS {}\n',
-          stderr="field x of S expects int, got string")
+          stderr="type error: expected int, got string")
     check("struct field default required field",
           "struct S { x: int; y: int = 2; }\nS {}\n",
           stderr="field x of S is required")

@@ -95,7 +95,7 @@ def run_cases():
         "import std;\n"
         "import std.tensor;\n"
         "let t: tensor = 1;\n",
-        stderr="expects tensor, got int",
+        stderr="type error: expected tensor, got int",
     )
     check(
         "tensor dtype argument is statically checked",
