@@ -248,26 +248,33 @@ if(NOT SKI_LIBUV_TARGET)
 endif()
 
 # UV_TCP_REUSEPORT was added in libuv 1.49.  Probe the headers we actually
-# build against instead of assuming an OS: when the flag is missing the
-# server code degrades to the dispatch strategy (thread/process pool
-# request distribution).
+# build against, but only on the platforms whose server code implements the
+# reuse_port strategy (see platform.h); elsewhere the servers use the
+# dispatch strategy (thread/process pool request distribution) as before.
+# When the flag is missing on a supported platform the code degrades to
+# dispatch as well.
 include(CheckCXXSourceCompiles)
-if(TARGET PkgConfig::LIBUV)
-  set(_SKI_UV_INCLUDE_DIRS ${LIBUV_INCLUDE_DIRS})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
+   CMAKE_SYSTEM_NAME MATCHES "^(FreeBSD|DragonFly|SunOS|AIX)$")
+  if(TARGET PkgConfig::LIBUV)
+    set(_SKI_UV_INCLUDE_DIRS ${LIBUV_INCLUDE_DIRS})
+  else()
+    set(_SKI_UV_INCLUDE_DIRS ${LIBUV_INCLUDE_DIR})
+  endif()
+  set(CMAKE_REQUIRED_INCLUDES ${_SKI_UV_INCLUDE_DIRS})
+  check_cxx_source_compiles("
+    #include <uv.h>
+    int main() {
+      unsigned int flags = 0;
+      flags |= UV_TCP_REUSEPORT;
+      return (int)flags;
+    }
+  " SKI_UV_HAS_REUSE_PORT)
+  unset(CMAKE_REQUIRED_INCLUDES)
+  unset(_SKI_UV_INCLUDE_DIRS)
 else()
-  set(_SKI_UV_INCLUDE_DIRS ${LIBUV_INCLUDE_DIR})
+  set(SKI_UV_HAS_REUSE_PORT 0)
 endif()
-set(CMAKE_REQUIRED_INCLUDES ${_SKI_UV_INCLUDE_DIRS})
-check_cxx_source_compiles("
-  #include <uv.h>
-  int main() {
-    unsigned int flags = 0;
-    flags |= UV_TCP_REUSEPORT;
-    return (int)flags;
-  }
-" SKI_UV_HAS_REUSE_PORT)
-unset(CMAKE_REQUIRED_INCLUDES)
-unset(_SKI_UV_INCLUDE_DIRS)
 if(SKI_UV_HAS_REUSE_PORT)
   add_compile_definitions(SKI_HAS_REUSE_PORT=1)
   message(STATUS "libuv UV_TCP_REUSEPORT: available")
