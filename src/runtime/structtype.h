@@ -173,6 +173,9 @@ struct_def *structtype_find_struct_by_name(const char *package,
                                            bool *ambiguous = NULL);
 type_def *structtype_find_type(const char *module, const char *name);
 protocol_def *structtype_find_protocol(const char *module, const char *name);
+/* Monotonic epoch of the type/protocol registry: caches keyed by it must be
+ * dropped when it changes. */
+uint64_t structtype_registry_epoch();
 /* Unique protocol declaring `method`, or null when none or ambiguous. */
 const struct protocol_def *structtype_find_protocol_by_method(
     const char *method);

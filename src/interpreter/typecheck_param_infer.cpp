@@ -10,6 +10,7 @@
 #include "typecheck_types.h"
 #include "valuetype.h"
 
+#include <cstdint>
 #include <cstring>
 #include <unordered_set>
 #include <utility>
@@ -107,7 +108,28 @@ const TypeNode *intersect_constraints(const TypeNode *a, const TypeNode *b) {
 
 bool protocol_visible(const protocol_oracle &oracle, const char *source,
                       const char *name) {
-    return oracle.find && oracle.find(source, name) != nullptr;
+    if (!oracle.find)
+        return false;
+    /* The registry epoch invalidates cached answers when packages load. */
+    struct visibility_cache {
+        uint64_t epoch = 0;
+        std::unordered_map<std::string, bool> entries;
+    };
+    static thread_local visibility_cache cache;
+    const uint64_t epoch = structtype_registry_epoch();
+    if (cache.epoch != epoch) {
+        cache.epoch = epoch;
+        cache.entries.clear();
+    }
+    std::string key(source ? source : "");
+    key.push_back('\x1f');
+    key += name ? name : "";
+    auto cached = cache.entries.find(key);
+    if (cached != cache.entries.end())
+        return cached->second;
+    const bool visible = oracle.find(source, name) != nullptr;
+    cache.entries.emplace(std::move(key), visible);
+    return visible;
 }
 
 struct iterable_use {

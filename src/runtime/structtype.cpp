@@ -49,6 +49,13 @@ thread_local std::unordered_map<const type_def *,
 thread_local uint64_t protocol_conformance_seen_epoch = 0;
 uint64_t protocol_conformance_epoch = 1;
 
+/* Method-name -> protocol cache, invalidated by the registry epoch. */
+struct method_protocol_cache {
+    uint64_t epoch = 0;
+    std::unordered_map<std::string, const struct protocol_def *> entries;
+};
+thread_local method_protocol_cache tls_method_protocol;
+
 void invalidate_protocol_conformance_cache() {
     ++protocol_conformance_epoch;
 }
@@ -732,10 +739,22 @@ protocol_def *structtype_find_protocol(const char *source, const char *name) {
     return it == protocol_types.end() ? NULL : it->second.get();
 }
 
+uint64_t structtype_registry_epoch() {
+    return protocol_conformance_epoch;
+}
+
 const struct protocol_def *structtype_find_protocol_by_method(
     const char *method) {
     if (!method)
         return nullptr;
+    const uint64_t epoch = protocol_conformance_epoch;
+    if (tls_method_protocol.epoch != epoch) {
+        tls_method_protocol.epoch = epoch;
+        tls_method_protocol.entries.clear();
+    }
+    auto cached = tls_method_protocol.entries.find(method);
+    if (cached != tls_method_protocol.entries.end())
+        return cached->second;
     std::lock_guard<std::recursive_mutex> lock(type_registry_mutex);
     const protocol_def *found = nullptr;
     for (const auto &entry : protocol_types) {
@@ -751,10 +770,13 @@ const struct protocol_def *structtype_find_protocol_by_method(
         }
         if (!has_method)
             continue;
-        if (found && found != protocol)
-            return nullptr; /* ambiguous */
+        if (found && found != protocol) {
+            found = nullptr; /* ambiguous */
+            break;
+        }
         found = protocol;
     }
+    tls_method_protocol.entries.emplace(method, found);
     return found;
 }
 
