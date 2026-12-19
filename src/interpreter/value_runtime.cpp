@@ -287,6 +287,24 @@ struct value_t *repeat_string_value(struct value_t *text_value,
 
 } // namespace
 
+static value_t *invoke_struct_method_args(value_t *receiver,
+                                          const char *method_name,
+                                          std::vector<value_t *> args);
+
+static bool receiver_defines_method(const value_t *receiver,
+                                    const char *method_name) {
+    if (!receiver || !method_name)
+        return false;
+    const type_def *def = nullptr;
+    if (receiver->type == T_struct)
+        def = ((const struct struct_value_t *)receiver)->def;
+    else if (receiver->type == T_enum)
+        def = ((const struct enum_value_t *)receiver)->def;
+    if (!def)
+        return false;
+    return structtype_method(def, method_name) != nullptr;
+}
+
 struct value_t *apply_binary_value(int op, struct value_t *l,
                                           struct value_t *r) {
     if (op == '+') {
@@ -451,6 +469,12 @@ struct value_t *apply_binary_value(int op, struct value_t *l,
     }
 
     if (op == 'P') {
+        /* Protocol-typed receivers reach here without a static rewrite:
+         * user overloads dispatch first, builtins keep the fast path. */
+        if (receiver_defines_method(l, "op_pow"))
+            return invoke_struct_method_args(l, "op_pow", {dupval(r)});
+        if (receiver_defines_method(r, "op_rpow"))
+            return invoke_struct_method_args(r, "op_rpow", {dupval(l)});
         if (!is_numeric(l) || !is_numeric(r)) {
             yyerror("** expects two numbers, got %s and %s", typename_of(l),
                     typename_of(r));

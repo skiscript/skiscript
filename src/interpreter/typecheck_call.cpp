@@ -984,6 +984,52 @@ bool Checker::check_call(struct ast *expr, const TypeNode *expected, Env &env,
         direct_pow_builtin == B_pow_numeric) {
         const TypeNode *base = infer(args[0], env);
         const TypeNode *exponent = infer(args[1], env);
+        /* A protocol-typed operand may be a builtin value (fast path) or a
+         * user type (method dispatch at runtime), so never rewrite it into a
+         * method call.  Validate the other operand against the protocol's
+         * parameter and take the protocol's result parameter instead. */
+        auto protocol_with_method = [](const TypeNode *type,
+                                       const char *method) -> const TypeNode * {
+            if (!type || type->kind != TYPE_NAMED)
+                return nullptr;
+            structtype_lookup_result lookup;
+            if (!lookup_named_type(type, lookup) || !lookup.protocol)
+                return nullptr;
+            for (const method_sig &sig : lookup.protocol->methods) {
+                if (sig.name == method) return type;
+            }
+            return nullptr;
+        };
+        const TypeNode *base_protocol =
+            protocol_with_method(base, "op_pow");
+        const TypeNode *exponent_protocol =
+            protocol_with_method(exponent, "op_rpow");
+        if (base_protocol || exponent_protocol) {
+            if (base_protocol) {
+                const TypeNode *rhs = base_protocol->args.empty()
+                                          ? nullptr
+                                          : base_protocol->args[0];
+                if (rhs && rhs->kind != TYPE_ANY &&
+                    !warn_or_error(exponent, rhs, args[1]->line,
+                                   args[1]->column, false, true))
+                    return false;
+                result = base_protocol->args.size() > 1
+                             ? base_protocol->args[1]
+                             : type_any();
+            } else {
+                const TypeNode *rhs = exponent_protocol->args.empty()
+                                          ? nullptr
+                                          : exponent_protocol->args[0];
+                if (rhs && rhs->kind != TYPE_ANY &&
+                    !warn_or_error(base, rhs, args[0]->line,
+                                   args[0]->column, false, true))
+                    return false;
+                result = exponent_protocol->args.size() > 1
+                             ? exponent_protocol->args[1]
+                             : type_any();
+            }
+            return true;
+        }
         /* A user type with op_pow takes over `**`; a scalar base may also
          * fall back to the right operand's op_rpow.  The builtin lowering is
          * only a fallback for numbers. */

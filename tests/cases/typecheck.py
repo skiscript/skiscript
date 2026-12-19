@@ -1150,6 +1150,41 @@ def run_cases():
     check("mixed uses keep the lambda parameter unconstrained",
           "let f = x -> { for y in x { std.console.write(str(y)); }; x + 1; };\n")
 
+    check("protocol parameters accept builtin conformance",
+          "import {Pow} from std.ops;\n"
+          "func sq(x: Pow[int, number]): number { return std.math.sqrt(x as number); }\n"
+          "std.console.write_line(str(sq(9)));\n",
+          stdout_all=["3"])
+
+    check("protocol parameters reject non conforming types",
+          "import {Pow} from std.ops;\n"
+          "struct NoPow { v: int; }\n"
+          "func sq(x: Pow[int, number]): number { return 0; }\n"
+          "sq(NoPow { v: 1 });\n",
+          stderr="type error: expected Pow[int, number], got NoPow")
+
+    check("lambda parameter infers an operator protocol",
+          "import std.ops;\n"
+          "let f = x -> x**2;\n"
+          "std.console.write_line(str(f(3)));\n",
+          stdout_all=["9"])
+
+    check("operator protocol inference rejects a non conforming value",
+          "import std.ops;\n"
+          "let f = x -> x**2;\n"
+          "f(\"a\");\n",
+          stderr="type error: expected Pow[any, any], got string")
+
+    check("operator protocol inference dispatches user overloads",
+          "import std.ops;\n"
+          "struct V {\n"
+          "  v: int;\n"
+          "  func op_pow(self, e: int): V { return V { v: self.v ** e }; }\n"
+          "}\n"
+          "let f = x -> x**2;\n"
+          "std.console.write_line(str(f(V { v: 3 }).v));\n",
+          stdout_all=["9"])
+
     check("nested function type syntax",
           "import std;\n"
           "struct S { f: ((int) -> int) -> int; }\n"

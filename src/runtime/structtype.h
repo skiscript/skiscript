@@ -365,5 +365,11 @@ void ensure_unique_struct(struct struct_value_t *value);
 /* Runtime implementation of a TYPE_NAMED type constraint. */
 bool named_type_matches(const char *module, const char *name,
                         const struct value_t *value);
+/* Builtin conformance for type checking only: the runtime keeps its
+ * kind-based operator fast paths.  `kind` uses type_constraint_kind. */
+bool builtin_protocol_accepts_kind(const char *protocol_name,
+                                  enum type_constraint_kind kind);
+bool builtin_protocol_accepts_value(const char *protocol_name,
+                                   const struct value_t *value);
 
 #endif

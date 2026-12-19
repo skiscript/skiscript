@@ -38,6 +38,54 @@ void bind_protocol_param(
         constraint_from_static_type(type);
 }
 
+/* Protocol parameters implied by builtin conformance (for example int's
+ * op_pow takes a number and yields a number). */
+void bind_builtin_protocol_params(
+    const TypeNode *actual, const struct protocol_def *protocol,
+    std::unordered_map<std::string, struct type_constraint> *bindings) {
+    if (!bindings || !actual || !protocol)
+        return;
+    const TypeNode *first = type_any();
+    const TypeNode *second = type_any();
+    const std::string &name = protocol->name;
+    if (name == "Indexable" || name == "MutableIndexable") {
+        switch (actual->kind) {
+            case TYPE_LIST:
+            case TYPE_DEQUE:
+            case TYPE_HEAP:
+                first = type_builtin(TYPE_INT);
+                second =
+                    actual->args.empty() ? type_any() : actual->args[0];
+                break;
+            case TYPE_DICT:
+                first =
+                    actual->args.empty() ? type_any() : actual->args[0];
+                second = actual->args.size() > 1 ? actual->args[1]
+                                                : type_any();
+                break;
+            case TYPE_STRING:
+                first = type_builtin(TYPE_INT);
+                second = type_builtin(TYPE_CHAR);
+                break;
+            case TYPE_BYTES:
+                first = type_builtin(TYPE_INT);
+                second = type_builtin(TYPE_BYTE);
+                break;
+            default:
+                break;
+        }
+    } else if (actual->kind == TYPE_STRING ||
+               actual->kind == TYPE_CHAR) {
+        first = actual;
+        second = actual;
+    } else {
+        first = actual;
+        second = type_builtin(TYPE_NUMBER);
+    }
+    bind_protocol_param(bindings, protocol, 0, first);
+    bind_protocol_param(bindings, protocol, 1, second);
+}
+
 /* Pure hash capability for a static type: key-compatible types plus
  * function-like values (identity hash). */
 static bool type_is_hashable(const TypeNode *type) {
@@ -222,6 +270,15 @@ ProtocolMatch match_protocol(
         case PROTOCOL_BUILTIN_LOCKABLE:
         case PROTOCOL_BUILTIN_NONE:
             break;
+    }
+
+    /* Builtin conformance for operator protocols: it only affects type
+     * checking; the runtime keeps its kind-based fast paths. */
+    if (protocol->package == "std.ops" &&
+        builtin_protocol_accepts_kind(protocol->name.c_str(),
+                                      actual->kind)) {
+        bind_builtin_protocol_params(actual, protocol, bindings);
+        return ProtocolMatch::Yes;
     }
 
     if (actual->kind == TYPE_REF || actual->kind == TYPE_WEAK) {

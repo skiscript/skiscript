@@ -44,6 +44,19 @@ const char *symref_name(const struct ast *node) {
     return name && *name ? name : nullptr;
 }
 
+void flatten_arg_nodes(const struct ast *node,
+                       std::vector<const struct ast *> &out) {
+    if (!node)
+        return;
+    if (node->nodetype == 'L') {
+        const struct list_node *list = (const struct list_node *)node;
+        flatten_arg_nodes(list->value, out);
+        flatten_arg_nodes(list->next, out);
+        return;
+    }
+    out.push_back(node);
+}
+
 /* Combine two constraints.  The result must be accepted by both use
  * sites; when neither type accepts the other we fall back to `any`
  * rather than inventing an intersection the checker cannot consume. */
@@ -97,6 +110,8 @@ void scan_param_constraints(
 
     std::unordered_map<std::string, int> uses;
     std::unordered_map<std::string, int> iterable_uses;
+    std::unordered_map<std::string, int> pow_base_uses;
+    std::unordered_map<std::string, int> pow_exponent_uses;
     ski::ast_analysis::walk_ast(
         def->ast,
         [&](const struct ast *node) {
@@ -114,22 +129,69 @@ void scan_param_constraints(
                 const char *name = symref_name(loop->iterable);
                 if (name && params.count(name))
                     ++iterable_uses[name];
+            } else if (node->nodetype == 'C') {
+                const struct ufncall *call =
+                    (const struct ufncall *)node;
+                if (!call->callee || call->callee->nodetype != 'V')
+                    return ski::ast_analysis::AstWalkAction::Continue;
+                const struct value_t *callee =
+                    ((const struct val *)call->callee)->val;
+                if (!callee || callee->type != T_builtin ||
+                    ((const struct builtin_value_t *)callee)->functype !=
+                        B_pow_numeric)
+                    return ski::ast_analysis::AstWalkAction::Continue;
+                std::vector<const struct ast *> pow_args;
+                flatten_arg_nodes(call->args, pow_args);
+                if (pow_args.size() != 2)
+                    return ski::ast_analysis::AstWalkAction::Continue;
+                if (const char *name = symref_name(pow_args[0]);
+                    name && params.count(name))
+                    ++pow_base_uses[name];
+                if (const char *name = symref_name(pow_args[1]);
+                    name && params.count(name))
+                    ++pow_exponent_uses[name];
             }
             return ski::ast_analysis::AstWalkAction::Continue;
         });
     /* Only keep a constraint when every use of the parameter is explained
-     * by it; a mixed-use parameter stays unconstrained instead of being
-     * wrongly narrowed. */
+     * by one, so a mixed-use parameter stays unconstrained instead of
+     * being wrongly narrowed. */
+    auto record = [&](const std::string &name, const TypeNode *constraint) {
+        auto it = out.find(name);
+        out[name] = it == out.end()
+                        ? constraint
+                        : intersect_constraints(it->second, constraint);
+    };
+    /* Only record a protocol constraint when the protocol is registered in
+     * this program; an unresolved named type would reject every value. */
+    auto protocol_visible = [](const char *source, const char *name) {
+        const TypeNode *type = type_named_generic(
+            source, name,
+            {type_any(), type_any()});
+        structtype_lookup_result lookup;
+        return lookup_named_type(type, lookup) && lookup.protocol;
+    };
     for (const auto &entry : iterable_uses) {
         if (uses[entry.first] != entry.second)
             continue;
-        const TypeNode *constraint = type_named_generic(
-            "std.traits", "Iterable", {type_any()});
-        auto it = out.find(entry.first);
-        out[entry.first] = it == out.end()
-                               ? constraint
-                               : intersect_constraints(it->second,
-                                                       constraint);
+        record(entry.first, type_named_generic(
+                                "std.traits", "Iterable", {type_any()}));
+    }
+    const bool pow_visible = protocol_visible("std.ops", "Pow");
+    const bool rpow_visible = protocol_visible("std.ops", "ReversePow");
+    for (const auto &entry : pow_base_uses) {
+        if (!pow_visible || uses[entry.first] != entry.second)
+            continue;
+        record(entry.first,
+               type_named_generic("std.ops", "Pow",
+                                  {type_any(), type_any()}));
+    }
+    for (const auto &entry : pow_exponent_uses) {
+        if (!rpow_visible || uses[entry.first] != entry.second)
+            continue;
+        record(entry.first,
+               type_named_generic("std.ops", "ReversePow",
+                                  {type_any(), type_any()}));
     }
 }
 

@@ -2317,10 +2317,84 @@ void structtype_register_type_alias(const char *importer, const char *alias,
     type_alias_names[key] = type_name;
 }
 
+namespace {
+
+/* Builtin conformance for the std.ops operator protocols.  This only
+ * answers the type-checking question; the runtime keeps its kind-based
+ * operator fast paths. */
+bool operator_protocol_accepts_kind(const std::string &protocol,
+                                    enum type_constraint_kind kind) {
+    auto any = [&](std::initializer_list<enum type_constraint_kind> kinds) {
+        for (enum type_constraint_kind item : kinds) {
+            if (item == kind)
+                return true;
+        }
+        return false;
+    };
+    if (protocol == "Pow" || protocol == "ReversePow" ||
+        protocol == "Sub" || protocol == "Mul" || protocol == "Div" ||
+        protocol == "Mod" || protocol == "ReverseSub" ||
+        protocol == "ReverseDiv" || protocol == "Neg" ||
+        protocol == "Incrementable" || protocol == "Decrementable") {
+        return any({TYPE_INT, TYPE_FLOAT, TYPE_BYTE});
+    }
+    if (protocol == "Add") {
+        return any({TYPE_INT, TYPE_FLOAT, TYPE_BYTE, TYPE_STRING,
+                    TYPE_CHAR, TYPE_LIST, TYPE_DICT});
+    }
+    if (protocol == "BitAnd" || protocol == "BitOr" ||
+        protocol == "BitXor")
+        return any({TYPE_INT, TYPE_BYTE, TYPE_SET});
+    if (protocol == "Shl" || protocol == "Shr" || protocol == "Ushr")
+        return any({TYPE_INT, TYPE_BYTE});
+    if (protocol == "Indexable" || protocol == "MutableIndexable")
+        return any({TYPE_LIST, TYPE_DICT, TYPE_STRING, TYPE_BYTES,
+                    TYPE_TENSOR, TYPE_DEQUE, TYPE_HEAP, TYPE_TUPLE,
+                    TYPE_PAIR});
+    return false;
+}
+
+enum type_constraint_kind constraint_kind_of_value(
+    const struct value_t *value) {
+    if (!value)
+        return TYPE_INVALID;
+    switch (value->type) {
+        case T_int: return TYPE_INT;
+        case T_float: return TYPE_FLOAT;
+        case T_bool: return TYPE_BOOL;
+        case T_string: return TYPE_STRING;
+        case T_char: return TYPE_CHAR;
+        case T_byte: return TYPE_BYTE;
+        case T_bytes: return TYPE_BYTES;
+        case T_list: return TYPE_LIST;
+        case T_dict: return TYPE_DICT;
+        case T_deque: return TYPE_DEQUE;
+        case T_heap: return TYPE_HEAP;
+        case T_set: return TYPE_SET;
+        case T_tensor: return TYPE_TENSOR;
+        default: return TYPE_INVALID;
+    }
+}
+
+} // namespace
+
+bool builtin_protocol_accepts_kind(const char *protocol_name,
+                                  enum type_constraint_kind kind) {
+    if (!protocol_name || kind == TYPE_INVALID)
+        return false;
+    return operator_protocol_accepts_kind(std::string(protocol_name),
+                                          kind);
+}
+
+bool builtin_protocol_accepts_value(const char *protocol_name,
+                                   const struct value_t *value) {
+    return builtin_protocol_accepts_kind(
+        protocol_name, constraint_kind_of_value(value));
+}
+
 bool named_type_matches(const char *source, const char *name,
                         const struct value_t *value) {
-    std::lock_guard<std::recursive_mutex> lock(type_registry_mutex);
-    if (!name || !value)
+    std::lock_guard<std::recursive_mutex> lock(type_registry_mutex);    if (!name || !value)
         return false;
     if (!source)
         source = "";
@@ -2385,6 +2459,13 @@ bool named_type_matches(const char *source, const char *name,
             return value_is_iterable(value);
         /* Structs/enums still use their real iter method for Iterable. */
     }
+
+    /* Operator protocols accept builtin values for type checking; the
+     * runtime's operator fast paths do the actual work. */
+    if (resolved.protocol && resolved.protocol->package == "std.ops" &&
+        builtin_protocol_accepts_value(resolved.protocol->name.c_str(),
+                                       value))
+        return true;
 
     if (value->type == T_enum) {
         const struct enum_value_t *ev = (const struct enum_value_t *)value;
