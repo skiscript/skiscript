@@ -73,3 +73,141 @@
 - 不冻结推导规则，也不承诺推导结果的 ABI 稳定性；
 - 不在开放集合上强行推导；
 - 不改变运行时操作符分派的语义。
+
+## 8. 审查：隐式 any 与收窄缺口
+
+目标：变量没有显式写 `any` 时，推导应尽量保留可检查的类型，只
+在真正开放的边界退化为 `any`。显式 `any` 注解、以及已测试并有意保留
+的“未标注容器修改保持动态”（`tests/cases/typecheck.py` 的
+`unannotated container mutation stays dynamic`）不在范围内。
+
+以下结论均在当前代码上复核过，并尽量给出可复现的语法形式。
+
+### 8.1 基础设施
+
+**8.1.1 记录隐式 any 的来源。** `VarInfo` 只保存 `TypeNode`，无法区分
+“用户写了 any”和“推导失败退化”。建议增加来源标记（显式 / 推导成功 /
+退化），用途：
+
+- lint 在声明处报告隐式 any，而不是等它流入具体期望类型；
+- LSP hover 显示 `any（无法推导）` 而不是普通 `any`；
+- 后续统计哪些语法点最常退化。
+
+位置：`typecheck_state.h` 的 `VarInfo`、`typecheck_assign.cpp`、
+`typecheck_stmt.cpp`。
+
+**8.1.2 union 最小化与分发。** 目前 union 既不最小化，也不被多数类型
+助手分发：
+
+- `finish_union_constraint`（`static_type.cpp:417`）只扁平化与提升
+  null，不去重、不按包含关系化简：`union[int, int]` 仍显示为
+  `union[int, int]`，`int | number` 不化为 `number`；
+- `join_types`（`typecheck_types.cpp:459`）已改为经过 `minimize_union`
+  去重并删除被包含成员；`finish_union_constraint` 仍不化简，
+  `union[int, int]` 这样的注解保持原样；
+- `field_type`、`method_value_type`、`iterable_element`、二元 / 一元
+  运算结果、可选链都只处理具体类型（`method_value_type` 处理
+  `TYPE_INTERSECTION` 却不处理 `TYPE_UNION`）。
+
+建议提供两个统一助手：
+
+- `minimize_union(members)`：扁平化、去重、`any` 吸收、null 转为可空、
+  按 `match_type` 的双向包含删除冗余成员（保留更一般者）；
+- `map_union(type, fn)`：非 union 直接应用；union 对每个成员应用后
+  `minimize_union`；任一成员得到 `any` 时短路为 `any`。
+
+这是“通用改进、收益最大”的一项，下列多数条目都依赖它。
+
+### 8.2 变量绑定点的收窄
+
+| 语法点 | 现状 | 应收窄为 |
+| --- | --- | --- |
+| `let x: string = 1;` | 不报错：`check_store_expr` 对非 `needs_static_check` 的标量直接返回（`typecheck_expr.cpp:307`） | 与 `return` 一致，按 `match_type` / 标量隐式转换检查 |
+| `func h(x = 1)` | 参数为 `any`：默认值只按声明类型检查（`typecheck_func.cpp:104`），不参与推导 | 默认值给出约束 `int` |
+| `x -> { x[0]; x + 1; }` | 多个使用点无法合并时回退 `any`（`typecheck_param_infer.cpp:95`） | 对 union 约束做最小分发后再求交 |
+| 前向 / 相互递归调用 | 函数在检查到定义时才登记（`typecheck_func.cpp:75`），先调用者拿到 `any` | 声明前置扫描，先登记所有签名 |
+| `let f = n -> ... f(n - 1);` | 先推导右值再绑定（`typecheck_stmt.cpp:26`），递归引用为 `any` | 预声明绑定（上下文签名或占位类型变量） |
+| `for v in (list[int] \| list[string])` | `iterable_element` 无 union 分支，元素为 `any` | `int \| string` |
+| `let Box { value } = b;`（`b: Box[int]`） | 字段取模式自身定义的类型 `T`，不代入 subject 实参（`typecheck_pattern.cpp:235`） | `int`（用 subject 的实例参数实例化） |
+| `expr on error (e) { ... }` | `e` 为 `any`（`typecheck_stmt.cpp:442`） | `error` |
+| 内层作用域赋值 | `x` 被直接改成 `any`（`typecheck_assign.cpp:62`） | 与既有类型 `join`，或分支结束后合并 |
+
+### 8.3 表达式推导
+
+**8.3.1 union 操作数。** `typecheck_infer.cpp` 的运算符分支大多不处理
+`TYPE_UNION`：
+
+- `+ - * / %`、一元 `-`：union 曾落到 `any`；
+- `& | ^ << >> ~`：union 曾被当成 `int`（比 `any` 更危险：会给工具
+  错误的窄类型）。
+
+**已实现**：`map_union` / `map_union_binary`（`typecheck_types.h`）按成员
+分发并 `minimize_union` 合并；算术、位运算、移位、一元 `-` / `~` 和
+`**` 的内置窄化都已接入。例如 `(int | string) + int` 得到
+`int | string`，`(int | number) + int` 最小化为 `number`；
+无法成立或含开放成员时保持 `any`。`Pow` 对数值 union 不再误报
+`expected number, got union[int, float]`，非数值成员仍报
+`expected number, got string`。
+
+**8.3.2 `match` 表达式的结果。** `NODE_MATCH` 在 `infer` 中只绑定模式，
+固定返回 `any`（`typecheck_infer.cpp:946`），即使各 arm 都有具体结果。
+期望：`join_types` 各 arm 的结果，并在 arm 内复用语句 match 的
+subject 收窄。
+
+**8.3.3 union 上的成员 / 下标 / 方法 / 可选链。**
+
+- `x.f`、`x[i]`、`x.m`、`x?.f`：`x` 为 `A | B` 或 `A?` 时得到 `any`
+  （`field_type`、`method_value_type`、`iterable_element` 均无 union
+  分支；`?.` 对 `any` 再取可空仍是 `any`）。
+- 可空是最常见的形式：`x: A?; x.f` 目前是 `any`，`x != null` 之后
+  也不会收窄。
+
+**8.3.4 空容器。** `let xs = []; xs.append(1); xs[0]` 的元素一直是
+`any`（`typecheck_infer.cpp:133` 的 list 字面量与 append 不更新类型）。
+可以在“没有显式 any、且只出现一种元素”时把写入合并回变量；需要先
+确认与 8.1 的动态容器策略一致。
+
+**8.3.5 `on error` 表达式。** `typecheck_infer.cpp:962` 固定返回
+`any`。期望：成功类型与 handler 结果的最小 union（或按上下文期望
+收窄）。
+
+### 8.4 控制流收窄
+
+- `if x != null` / `if x == null`：`check_condition` 只识别 `is`、
+  `!`、`&&`、`||`（`typecheck_expr.cpp:7`），null 比较不收窄；
+- `if x { ... }`：真值判断不收窄可空 / 零值；
+- 提前返回：`if x == null { return; }` 之后 `x` 仍是 `int?`（实测报
+  `expected int, got int?`），没有后支配收窄；
+- 三元 `cond ? a : b`：条件中的 `is` 不收窄分支（`typecheck_infer.cpp`
+  的 `'T'`）；
+- `switch (x) { case 1 => ... }`：case 体内 `x` 仍是 `int | string`
+  （实测），不按 case 值收窄；
+- `match` 表达式 arm 不窄化 subject；语句 match 只在 arm 内窄化，
+  结束后不合并；
+- `if` / `match` / `switch` 结束后不合并分支环境，分支内赋值的类型
+  不会流回。
+
+可空收窄和提前返回是使用频率最高、对 LSP 体验最大的两项。
+
+### 8.5 对工具的消费方式
+
+- **错误检查**：先补齐 8.2 的标量存储检查与 8.3.1 的运算符结果，
+  否则 union / 标量变量的错误只能等运行时；
+- **LSP**：hover、补全、签名提示都读 `VarInfo`。8.2 的前向引用、
+  递归 lambda、模式绑定和 8.4 的可空收窄直接决定 hover 显示具体类型
+  还是 `any`；
+- **lint**：strict 目前只在“具体期望类型遇到 any”时告警；8.1.1 的
+  来源标记可以在声明处报告隐式 any，并让 8.2 的修复可度量。
+
+### 8.6 建议顺序
+
+1. union 最小化 + `map_union` 分发助手（已落地：`join_types`、
+   运算符、`**`；成员访问 / 下标 / 协议求交仍待接入）；
+2. 隐式 any 来源标记（小改动，建立度量）；
+3. 顶层声明前置扫描（前向引用 / 相互递归）；
+4. `match` 表达式结果合并与 arm 内 subject 收窄；
+5. 可空 / 真值 / 提前返回收窄；
+6. 内层赋值改为 join 或分支合并；
+7. 模式绑定代入 subject 的泛型实参；
+8. 标量存储检查与 return 对齐；
+9. 其余局部项：递归 lambda、空容器、`on error`、默认参数、switch。

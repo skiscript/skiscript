@@ -662,48 +662,64 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
             if (method && expr->r &&
                 has_user_operator_method(left, method))
                 return rewrite_operator_call_in_place(expr, env, method);
-            if (left->kind == TYPE_LIST && right->kind == TYPE_LIST) {
-                const TypeNode *a = left->args.empty()
-                                        ? type_any()
-                                        : left->args[0];
-                const TypeNode *b = right->args.empty()
-                                        ? type_any()
-                                        : right->args[0];
-                return type_container(TYPE_LIST, {join_types(a, b)});
-            }
-            if ((left->kind == TYPE_INT || left->kind == TYPE_FLOAT ||
-                 left->kind == TYPE_NUMBER || left->kind == TYPE_BYTE) &&
-                (right->kind == TYPE_INT || right->kind == TYPE_FLOAT ||
-                 right->kind == TYPE_NUMBER || right->kind == TYPE_BYTE)) {
-                if (left->kind == TYPE_NUMBER ||
-                    right->kind == TYPE_NUMBER)
-                    return type_builtin(TYPE_NUMBER);
-                if (left->kind == TYPE_FLOAT ||
-                    right->kind == TYPE_FLOAT)
-                    return type_builtin(TYPE_FLOAT);
-                if (left->kind == TYPE_BYTE && right->kind == TYPE_BYTE)
-                    return type_builtin(TYPE_BYTE);
-                return type_builtin(TYPE_INT);
-            }
-            if (left->kind == TYPE_STRING || right->kind == TYPE_STRING ||
-                left->kind == TYPE_CHAR || right->kind == TYPE_CHAR)
-                return type_builtin(TYPE_STRING);
-            return type_any();
+            auto plus_type = [](const TypeNode *left,
+                                const TypeNode *right)
+                -> const TypeNode * {
+                if (left && right && left->kind == TYPE_LIST &&
+                    right->kind == TYPE_LIST) {
+                    const TypeNode *a = left->args.empty()
+                                            ? type_any()
+                                            : left->args[0];
+                    const TypeNode *b = right->args.empty()
+                                            ? type_any()
+                                            : right->args[0];
+                    return type_container(TYPE_LIST, {join_types(a, b)});
+                }
+                auto numeric = [](const TypeNode *type) {
+                    return type && (type->kind == TYPE_INT ||
+                                    type->kind == TYPE_FLOAT ||
+                                    type->kind == TYPE_NUMBER ||
+                                    type->kind == TYPE_BYTE);
+                };
+                if (numeric(left) && numeric(right)) {
+                    if (left->kind == TYPE_NUMBER ||
+                        right->kind == TYPE_NUMBER)
+                        return type_builtin(TYPE_NUMBER);
+                    if (left->kind == TYPE_FLOAT ||
+                        right->kind == TYPE_FLOAT)
+                        return type_builtin(TYPE_FLOAT);
+                    if (left->kind == TYPE_BYTE &&
+                        right->kind == TYPE_BYTE)
+                        return type_builtin(TYPE_BYTE);
+                    return type_builtin(TYPE_INT);
+                }
+                if ((left && (left->kind == TYPE_STRING ||
+                              left->kind == TYPE_CHAR)) ||
+                    (right && (right->kind == TYPE_STRING ||
+                               right->kind == TYPE_CHAR)))
+                    return type_builtin(TYPE_STRING);
+                return type_any();
+            };
+            return map_union_binary(left, right, plus_type);
         }
         case 'M': {
             const TypeNode *operand = infer(expr->l, env);
             if (has_user_operator_method(operand, "op_neg"))
                 return rewrite_unary_operator_call_in_place(
                     expr, env, "op_neg");
-            if (operand->kind == TYPE_INT)
-                return type_builtin(TYPE_INT);
-            if (operand->kind == TYPE_BYTE)
-                return type_builtin(TYPE_BYTE);
-            if (operand->kind == TYPE_FLOAT)
-                return type_builtin(TYPE_FLOAT);
-            if (operand->kind == TYPE_NUMBER)
-                return type_builtin(TYPE_NUMBER);
-            return type_any();
+            auto negate_type = [](const TypeNode *operand)
+                -> const TypeNode * {
+                if (!operand)
+                    return type_any();
+                switch (operand->kind) {
+                    case TYPE_INT: return type_builtin(TYPE_INT);
+                    case TYPE_BYTE: return type_builtin(TYPE_BYTE);
+                    case TYPE_FLOAT: return type_builtin(TYPE_FLOAT);
+                    case TYPE_NUMBER: return type_builtin(TYPE_NUMBER);
+                    default: return type_any();
+                }
+            };
+            return map_union(operand, negate_type);
         }
         case '-':
         case '*':
@@ -756,28 +772,38 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
             if (method && expr->r &&
                 has_user_operator_method(left, method))
                 return rewrite_operator_call_in_place(expr, env, method);
-            if (expr->nodetype == '*' &&
-                ((left->kind == TYPE_STRING && right->kind == TYPE_INT) ||
-                 (left->kind == TYPE_INT && right->kind == TYPE_STRING)))
-                return type_builtin(TYPE_STRING);
-            if ((left->kind == TYPE_INT || left->kind == TYPE_FLOAT ||
-                 left->kind == TYPE_NUMBER || left->kind == TYPE_BYTE) &&
-                (!right || right->kind == TYPE_INT ||
-                 right->kind == TYPE_FLOAT ||
-                 right->kind == TYPE_NUMBER ||
-                 right->kind == TYPE_BYTE)) {
-                if (left->kind == TYPE_NUMBER ||
-                    (right && right->kind == TYPE_NUMBER))
-                    return type_builtin(TYPE_NUMBER);
-                if (left->kind == TYPE_FLOAT ||
-                    (right && right->kind == TYPE_FLOAT))
-                    return type_builtin(TYPE_FLOAT);
-                if (left->kind == TYPE_BYTE && right &&
-                    right->kind == TYPE_BYTE)
-                    return type_builtin(TYPE_BYTE);
-                return type_builtin(TYPE_INT);
-            }
-            return type_any();
+            const int operator_node = expr->nodetype;
+            auto arithmetic_type =
+                [operator_node](const TypeNode *left,
+                                const TypeNode *right)
+                -> const TypeNode * {
+                if (operator_node == '*' &&
+                    ((left && left->kind == TYPE_STRING &&
+                      right && right->kind == TYPE_INT) ||
+                     (left && left->kind == TYPE_INT &&
+                      right && right->kind == TYPE_STRING)))
+                    return type_builtin(TYPE_STRING);
+                auto numeric = [](const TypeNode *type) {
+                    return type && (type->kind == TYPE_INT ||
+                                    type->kind == TYPE_FLOAT ||
+                                    type->kind == TYPE_NUMBER ||
+                                    type->kind == TYPE_BYTE);
+                };
+                if (numeric(left) && (!right || numeric(right))) {
+                    if (left->kind == TYPE_NUMBER ||
+                        (right && right->kind == TYPE_NUMBER))
+                        return type_builtin(TYPE_NUMBER);
+                    if (left->kind == TYPE_FLOAT ||
+                        (right && right->kind == TYPE_FLOAT))
+                        return type_builtin(TYPE_FLOAT);
+                    if (left->kind == TYPE_BYTE && right &&
+                        right->kind == TYPE_BYTE)
+                        return type_builtin(TYPE_BYTE);
+                    return type_builtin(TYPE_INT);
+                }
+                return type_any();
+            };
+            return map_union_binary(left, right, arithmetic_type);
         }
         case '&':
         case '|': {
@@ -799,51 +825,66 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
             }
             if (expr->r && has_user_operator_method(left, method))
                 return rewrite_operator_call_in_place(expr, env, method);
-            auto is_set = [](const TypeNode *type) {
-                return type && type->kind == TYPE_SET;
-            };
-            auto set_element = [](const TypeNode *type) {
-                return type && !type->args.empty() ? type->args[0]
-                                                  : type_any();
-            };
-            auto enum_of = [&](const TypeNode *type) -> const enum_def * {
-                if (!type || type->kind != TYPE_NAMED)
-                    return nullptr;
-                structtype_lookup_result lookup;
-                if (!lookup_type_node(type, lookup))
-                    return nullptr;
-                return lookup.enumeration;
-            };
-            if (expr->nodetype == '|') {
-                if (is_set(left) && is_set(right))
-                    return type_container(
-                        TYPE_SET, {join_types(set_element(left),
-                                              set_element(right))});
-                if (is_set(left))
+            const int operator_node = expr->nodetype;
+            auto bitwise_type = [&](const TypeNode *left,
+                                    const TypeNode *right)
+                -> const TypeNode * {
+                auto is_set = [](const TypeNode *type) {
+                    return type && type->kind == TYPE_SET;
+                };
+                auto set_element = [](const TypeNode *type) {
+                    return type && !type->args.empty() ? type->args[0]
+                                                      : type_any();
+                };
+                auto enum_of = [&](const TypeNode *type)
+                    -> const enum_def * {
+                    if (!type || type->kind != TYPE_NAMED)
+                        return nullptr;
+                    structtype_lookup_result lookup;
+                    if (!lookup_type_node(type, lookup))
+                        return nullptr;
+                    return lookup.enumeration;
+                };
+                if (operator_node == '|') {
+                    if (is_set(left) && is_set(right))
+                        return type_container(
+                            TYPE_SET,
+                            {join_types(set_element(left),
+                                        set_element(right))});
+                    if (is_set(left))
+                        return left;
+                    if (is_set(right))
+                        return right;
+                    const enum_def *left_enum = enum_of(left);
+                    const enum_def *right_enum = enum_of(right);
+                    if (left_enum && right_enum)
+                        return left_enum == right_enum
+                                   ? type_container(TYPE_SET, {left})
+                                   : type_any();
+                } else if (is_set(left)) {
+                    if (is_set(right))
+                        return type_container(
+                            TYPE_SET,
+                            {join_types(set_element(left),
+                                        set_element(right))});
                     return left;
-                if (is_set(right))
-                    return right;
-                const enum_def *left_enum = enum_of(left);
-                const enum_def *right_enum = enum_of(right);
-                if (left_enum && right_enum)
-                    return left_enum == right_enum
-                               ? type_container(TYPE_SET, {left})
-                               : type_any();
-            } else if (is_set(left)) {
-                if (is_set(right))
-                    return type_container(
-                        TYPE_SET, {join_types(set_element(left),
-                                              set_element(right))});
-                return left;
-            }
-            /* An imprecise operand could be a set at runtime; stay
-             * permissive instead of claiming an int result. */
-            if (type_is_any(left) || type_is_any(right))
+                }
+                /* An imprecise operand could be a set at runtime; stay
+                 * permissive instead of claiming an int result. */
+                if (type_is_any(left) || type_is_any(right))
+                    return type_any();
+                auto int_like = [](const TypeNode *type) {
+                    return type && (type->kind == TYPE_INT ||
+                                    type->kind == TYPE_BYTE);
+                };
+                if (int_like(left) && int_like(right))
+                    return left->kind == TYPE_BYTE &&
+                                   right->kind == TYPE_BYTE
+                               ? type_builtin(TYPE_BYTE)
+                               : type_builtin(TYPE_INT);
                 return type_any();
-            if (left && right && left->kind == TYPE_BYTE &&
-                right->kind == TYPE_BYTE)
-                return type_builtin(TYPE_BYTE);
-            return type_builtin(TYPE_INT);
+            };
+            return map_union_binary(left, right, bitwise_type);
         }
         case '^': {
             const TypeNode *left = infer(expr->l, env);
@@ -862,10 +903,21 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
             }
             if (expr->r && has_user_operator_method(left, "op_bitxor"))
                 return rewrite_operator_call_in_place(expr, env, "op_bitxor");
-            if (left && right && left->kind == TYPE_BYTE &&
-                right->kind == TYPE_BYTE)
-                return type_builtin(TYPE_BYTE);
-            return type_builtin(TYPE_INT);
+            auto xor_type = [](const TypeNode *left,
+                               const TypeNode *right)
+                -> const TypeNode * {
+                auto int_like = [](const TypeNode *type) {
+                    return type && (type->kind == TYPE_INT ||
+                                    type->kind == TYPE_BYTE);
+                };
+                if (int_like(left) && int_like(right))
+                    return left->kind == TYPE_BYTE &&
+                                   right->kind == TYPE_BYTE
+                               ? type_builtin(TYPE_BYTE)
+                               : type_builtin(TYPE_INT);
+                return type_any();
+            };
+            return map_union_binary(left, right, xor_type);
         }
         case 's':
         case 'r':
@@ -891,16 +943,33 @@ const TypeNode *Checker::infer(struct ast *expr, Env &env){
             }
             if (expr->r && has_user_operator_method(left, method))
                 return rewrite_operator_call_in_place(expr, env, method);
-            if (left && right && left->kind == TYPE_BYTE &&
-                right->kind == TYPE_BYTE)
-                return type_builtin(TYPE_BYTE);
-            return type_builtin(TYPE_INT);
+            auto shift_type = [](const TypeNode *left,
+                                 const TypeNode *right)
+                -> const TypeNode * {
+                auto int_like = [](const TypeNode *type) {
+                    return type && (type->kind == TYPE_INT ||
+                                    type->kind == TYPE_BYTE);
+                };
+                if (int_like(left) && int_like(right))
+                    return left->kind == TYPE_BYTE &&
+                                   right->kind == TYPE_BYTE
+                               ? type_builtin(TYPE_BYTE)
+                               : type_builtin(TYPE_INT);
+                return type_any();
+            };
+            return map_union_binary(left, right, shift_type);
         }
         case '~': {
             const TypeNode *operand = infer(expr->l, env);
-            if (operand && operand->kind == TYPE_BYTE)
-                return type_builtin(TYPE_BYTE);
-            return type_builtin(TYPE_INT);
+            auto bitnot_type = [](const TypeNode *operand)
+                -> const TypeNode * {
+                if (operand && operand->kind == TYPE_BYTE)
+                    return type_builtin(TYPE_BYTE);
+                if (operand && operand->kind == TYPE_INT)
+                    return type_builtin(TYPE_INT);
+                return type_any();
+            };
+            return map_union(operand, bitnot_type);
         }
         case 'T': {
             struct flow *flow = (struct flow *)expr;

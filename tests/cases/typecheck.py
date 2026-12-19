@@ -1248,6 +1248,37 @@ def run_cases():
           "func f[T any](x: T): T { return x ** 2; }\n",
           stderr="type error: expected number, got T")
 
+    check("pow distributes over a numeric union",
+          "func f(x: int | float): number { return x ** 2; }\n"
+          "std.console.write_line(str(f(3)));\n",
+          stdout_all=["9"])
+
+    check("pow rejects a non numeric union member",
+          "func f(x: int | string) {\n"
+          "  let y = x ** 2;\n"
+          "}\n",
+          stderr="type error: expected number, got string")
+
+    check("binary operator distributes over a union",
+          "func takes_string(v: string) {}\n"
+          "func f(x: int | string) {\n"
+          "  takes_string(x + 1);\n"
+          "}\n",
+          stderr="type error: expected string, got union[int, string]")
+
+    check("distributed union results are minimized",
+          "func takes_string(v: string) {}\n"
+          "func f(x: int | number) {\n"
+          "  takes_string(x + 1);\n"
+          "}\n",
+          stderr="type error: expected string, got number")
+
+    check("bitwise union does not claim an int result",
+          "func takes_int(v: int) {}\n"
+          "func f(x: int | string) {\n"
+          "  takes_int(x & 1);\n"
+          "}\n")
+
     check("nested function type syntax",
           "import std;\n"
           "struct S { f: ((int) -> int) -> int; }\n"

@@ -23,6 +23,7 @@ namespace {
 
 using detail::MatchResult;
 using detail::match_type;
+using detail::minimize_union;
 
 const char *symref_name(const struct ast *node) {
     if (!node || node->nodetype != 'N')
@@ -91,7 +92,12 @@ const TypeNode *pattern_loop_element(const struct forinloop *loop) {
 
 /* Combine two constraints.  The result must be accepted by both use
  * sites; when neither type accepts the other we fall back to `any`
- * rather than inventing an intersection the checker cannot consume. */
+ * rather than inventing an intersection the checker cannot consume.
+ *
+ * A use site's set may be a union (`**` accepts `int | float | byte`).
+ * The intersection then distributes over the members: keep every member
+ * the other side accepts and minimize the result.  An undecided pair
+ * (protocols are open) keeps the whole constraint at `any`. */
 const TypeNode *intersect_constraints(const TypeNode *a, const TypeNode *b) {
     if (!a)
         return b;
@@ -103,7 +109,72 @@ const TypeNode *intersect_constraints(const TypeNode *a, const TypeNode *b) {
         return a;
     if (match_type(b, a) == MatchResult::Ok)
         return b;
-    return type_any();
+    if (a->kind != TYPE_UNION && b->kind != TYPE_UNION)
+        return type_any();
+
+    std::vector<const TypeNode *> results;
+    bool unknown = false;
+    auto add = [&](const TypeNode *member) {
+        std::vector<const TypeNode *> pending;
+        pending.push_back(member);
+        while (!pending.empty()) {
+            const TypeNode *item = pending.back();
+            pending.pop_back();
+            if (!item)
+                continue;
+            if (item->kind == TYPE_ANY) {
+                unknown = true;
+                continue;
+            }
+            if (item->kind == TYPE_UNION) {
+                for (auto it = item->args.rbegin();
+                     it != item->args.rend(); ++it)
+                    pending.push_back(*it);
+                continue;
+            }
+            bool seen = false;
+            for (const TypeNode *existing : results) {
+                if (existing == item) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen)
+                results.push_back(item);
+        }
+    };
+    auto intersect_member = [&](const TypeNode *x, const TypeNode *y) {
+        const MatchResult forward = match_type(x, y);
+        if (forward == MatchResult::Ok) {
+            add(x);
+            return;
+        }
+        const MatchResult reverse = match_type(y, x);
+        if (reverse == MatchResult::Ok) {
+            add(y);
+            return;
+        }
+        if (forward == MatchResult::Unknown ||
+            reverse == MatchResult::Unknown)
+            unknown = true;
+    };
+    auto members_of = [](const TypeNode *type,
+                         std::vector<const TypeNode *> &out) {
+        if (type && type->kind == TYPE_UNION)
+            out.assign(type->args.begin(), type->args.end());
+        else
+            out.push_back(type);
+    };
+    std::vector<const TypeNode *> left;
+    std::vector<const TypeNode *> right;
+    members_of(a, left);
+    members_of(b, right);
+    for (const TypeNode *x : left)
+        for (const TypeNode *y : right)
+            intersect_member(x, y);
+    if (unknown || results.empty())
+        return type_any();
+    return minimize_union(type_container(TYPE_UNION, results));
 }
 
 bool protocol_visible(const protocol_oracle &oracle, const char *source,

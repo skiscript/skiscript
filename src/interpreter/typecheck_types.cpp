@@ -513,7 +513,7 @@ const TypeNode *join_types(const TypeNode *a, const TypeNode *b) {    if (!a)
         };
         add_unique(a);
         add_unique(b);
-        return type_container(TYPE_UNION, args);
+        return minimize_union(type_container(TYPE_UNION, args));
     }
 
     if (a->kind == b->kind && type_container_arity(a->kind) > 0 &&
@@ -525,6 +525,81 @@ const TypeNode *join_types(const TypeNode *a, const TypeNode *b) {    if (!a)
         return type_container(a->kind, args, a->nullable || b->nullable);
     }
     return type_container(TYPE_UNION, {a, b});
+}
+
+namespace {
+
+/* True when `general` accepts every value of `specific` and therefore makes
+ * it redundant as a union member.  Protocol members never swallow concrete
+ * ones: keeping the concrete member is more useful for hover and calls. */
+bool union_member_accepts(const TypeNode *general, const TypeNode *specific) {
+    if (!general || !specific || general == specific)
+        return false;
+    if (general->kind == TYPE_ANY)
+        return true;
+    if (general->kind == TYPE_VAR || general->kind == TYPE_INVALID)
+        return false;
+    if (general->kind == TYPE_NAMED && specific->kind != TYPE_NAMED)
+        return false;
+    if (general->kind == TYPE_NAMED && specific->kind == TYPE_NAMED &&
+        (general->source != specific->source ||
+         general->name != specific->name))
+        return false;
+    if (match_type(specific, general) != MatchResult::Ok)
+        return false;
+    return match_type(general, specific) != MatchResult::Ok ||
+           general->args.size() > specific->args.size();
+}
+
+} // namespace
+
+const TypeNode *minimize_union(const TypeNode *type) {
+    if (!type)
+        return type_any();
+    if (type->kind != TYPE_UNION)
+        return normalize_nullable(type);
+    std::vector<const TypeNode *> members;
+    std::vector<const TypeNode *> pending(type->args.rbegin(),
+                                          type->args.rend());
+    while (!pending.empty()) {
+        const TypeNode *member = pending.back();
+        pending.pop_back();
+        if (!member)
+            member = type_any();
+        if (member->kind == TYPE_UNION) {
+            for (auto it = member->args.rbegin(); it != member->args.rend();
+                 ++it)
+                pending.push_back(*it);
+            continue;
+        }
+        if (member->kind == TYPE_ANY)
+            return type_any();
+        bool seen = false;
+        for (const TypeNode *existing : members) {
+            if (existing == member) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen)
+            members.push_back(member);
+    }
+    std::vector<const TypeNode *> kept;
+    kept.reserve(members.size());
+    for (std::size_t i = 0; i < members.size(); ++i) {
+        bool redundant = false;
+        for (std::size_t j = 0; j < members.size() && !redundant; ++j) {
+            if (i != j && union_member_accepts(members[j], members[i]))
+                redundant = true;
+        }
+        if (!redundant)
+            kept.push_back(members[i]);
+    }
+    if (kept.empty())
+        return type_any();
+    if (kept.size() == 1)
+        return kept[0];
+    return type_container(TYPE_UNION, kept, type->nullable);
 }
 
 bool flatten_path(const struct ast *node, std::string &out) {

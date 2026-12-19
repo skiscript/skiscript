@@ -75,6 +75,87 @@ bool ref_unwrap_matches(const TypeNode *actual, const TypeNode *expected);
 bool needs_static_check(const TypeNode *type);
 const TypeNode *join_types(const TypeNode *a, const TypeNode *b);
 
+/* Flatten a union, drop duplicates and members accepted by a more general
+ * member, let `any` absorb it, and unwrap a single remaining member. */
+const TypeNode *minimize_union(const TypeNode *type);
+
+/*
+ * Apply a type rule member-wise over union operands and minimize the
+ * joined result.  A rule returns nullptr when it does not apply; an `any`
+ * result absorbs the whole union (an open operand makes the answer
+ * unknown).  Non-union inputs run the rule exactly once.
+ */
+template <typename Rule>
+const TypeNode *map_union(const TypeNode *type, Rule rule) {
+    if (!type || type->kind != TYPE_UNION)
+        return rule(type);
+    std::vector<const TypeNode *> results;
+    for (const TypeNode *member : type->args) {
+        const TypeNode *result = rule(member);
+        if (!result)
+            continue;
+        if (result->kind == TYPE_ANY)
+            return type_any();
+        if (result->kind == TYPE_UNION) {
+            for (const TypeNode *inner : result->args)
+                results.push_back(inner);
+        } else {
+            results.push_back(result);
+        }
+    }
+    if (results.empty())
+        return nullptr;
+    return minimize_union(type_container(TYPE_UNION, results));
+}
+
+template <typename Rule>
+const TypeNode *map_union_binary(const TypeNode *left,
+                                const TypeNode *right, Rule rule) {
+    const bool left_union = left && left->kind == TYPE_UNION;
+    const bool right_union = right && right->kind == TYPE_UNION;
+    if (!left_union && !right_union)
+        return rule(left, right);
+    std::vector<const TypeNode *> results;
+    bool absorbed = false;
+    auto apply_right = [&](const TypeNode *l) {
+        auto apply = [&](const TypeNode *r) {
+            const TypeNode *result = rule(l, r);
+            if (!result)
+                return true;
+            if (result->kind == TYPE_ANY) {
+                absorbed = true;
+                return false;
+            }
+            if (result->kind == TYPE_UNION) {
+                for (const TypeNode *inner : result->args)
+                    results.push_back(inner);
+            } else {
+                results.push_back(result);
+            }
+            return true;
+        };
+        if (right_union) {
+            for (const TypeNode *r : right->args)
+                if (!apply(r))
+                    return false;
+            return true;
+        }
+        return apply(right);
+    };
+    if (left_union) {
+        for (const TypeNode *l : left->args)
+            if (!apply_right(l))
+                break;
+    } else {
+        apply_right(left);
+    }
+    if (absorbed)
+        return type_any();
+    if (results.empty())
+        return nullptr;
+    return minimize_union(type_container(TYPE_UNION, results));
+}
+
 bool flatten_path(const struct ast *node, std::string &out);
 void collect_call_args(struct ast *args, std::vector<struct ast *> &out);
 std::string last_path_component(const std::string &path);

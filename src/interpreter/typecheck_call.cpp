@@ -1080,6 +1080,98 @@ bool Checker::check_call(struct ast *expr, const TypeNode *expected, Env &env,
         };
         const TypeNode *base_value = resolve_generic(base);
         const TypeNode *exponent_value = resolve_generic(exponent);
+        /* Narrow to wide: integer operands with a non-negative literal
+         * exponent stay int; a float operand forces float; anything
+         * else (including a possibly negative exponent) is number. */
+        auto pow_result = [&](const TypeNode *value,
+                              const TypeNode *power) -> const TypeNode * {
+            if (value->kind == TYPE_BYTE || power->kind == TYPE_BYTE) {
+                const bool integer_like =
+                    (value->kind == TYPE_BYTE ||
+                     value->kind == TYPE_INT) &&
+                    (power->kind == TYPE_BYTE ||
+                     power->kind == TYPE_INT);
+                if (value->kind == TYPE_BYTE &&
+                    power->kind == TYPE_BYTE)
+                    return type_builtin(TYPE_BYTE);
+                if (integer_like)
+                    return type_builtin(TYPE_INT);
+                if (value->kind == TYPE_FLOAT ||
+                    power->kind == TYPE_FLOAT)
+                    return type_builtin(TYPE_FLOAT);
+                return type_builtin(TYPE_NUMBER);
+            }
+            const bool integer_operands =
+                value->kind == TYPE_INT && power->kind == TYPE_INT;
+            if (integer_operands)
+                return non_negative_int_literal(
+                           args.size() > 1 ? args[1] : nullptr)
+                           ? type_builtin(TYPE_INT)
+                           : type_builtin(TYPE_NUMBER);
+            if (value->kind == TYPE_FLOAT ||
+                power->kind == TYPE_FLOAT)
+                return type_builtin(TYPE_FLOAT);
+            return type_builtin(TYPE_NUMBER);
+        };
+        if (base_value->kind == TYPE_UNION ||
+            exponent_value->kind == TYPE_UNION) {
+            /* Distribute over the union members and keep the minimal joined
+             * result.  Members that stay open (any, type variables,
+             * protocols, user overloads) make the whole result `any`; a
+             * member that cannot be a number is a real error. */
+            auto members = [](const TypeNode *type,
+                              std::vector<const TypeNode *> &out) {
+                if (type && type->kind == TYPE_UNION)
+                    out.assign(type->args.begin(), type->args.end());
+                else
+                    out.push_back(type);
+            };
+            std::vector<const TypeNode *> bases;
+            std::vector<const TypeNode *> exponents;
+            members(base_value, bases);
+            members(exponent_value, exponents);
+            std::vector<const TypeNode *> results;
+            bool open = false;
+            bool reported = false;
+            for (const TypeNode *b : bases) {
+                for (const TypeNode *e : exponents) {
+                    if (!b || !e || b->kind == TYPE_ANY ||
+                        e->kind == TYPE_ANY || b->kind == TYPE_VAR ||
+                        e->kind == TYPE_VAR ||
+                        protocol_with_method(b, "op_pow") ||
+                        protocol_with_method(e, "op_rpow") ||
+                        has_user_operator_method(b, "op_pow") ||
+                        has_user_operator_method(e, "op_rpow")) {
+                        open = true;
+                        continue;
+                    }
+                    if (!number_like(b) || !number_like(e)) {
+                        if (!reported) {
+                            const bool bad_base = !number_like(b);
+                            char message[256];
+                            std::snprintf(
+                                message, sizeof(message),
+                                "expected number, got %s",
+                                type_display(bad_base ? b : e));
+                            report_error((bad_base ? args[0] : args[1])->line,
+                                         (bad_base ? args[0] : args[1])
+                                             ->column,
+                                         message);
+                            reported = true;
+                        }
+                        continue;
+                    }
+                    results.push_back(pow_result(b, e));
+                }
+            }
+            if (reported)
+                return false;
+            result = open || results.empty()
+                         ? type_any()
+                         : minimize_union(
+                               type_container(TYPE_UNION, results));
+            return true;
+        }
         for (std::size_t i = 0; i < 2; ++i) {
             const TypeNode *arg = i == 0 ? base_value : exponent_value;
             if (!number_like(arg)) {
@@ -1091,42 +1183,7 @@ bool Checker::check_call(struct ast *expr, const TypeNode *expected, Env &env,
                 return false;
             }
         }
-        if (base_value->kind == TYPE_BYTE ||
-            exponent_value->kind == TYPE_BYTE) {
-            const bool integer_like =
-                (base_value->kind == TYPE_BYTE ||
-                 base_value->kind == TYPE_INT) &&
-                (exponent_value->kind == TYPE_BYTE ||
-                 exponent_value->kind == TYPE_INT);
-            if (base_value->kind == TYPE_BYTE &&
-                exponent_value->kind == TYPE_BYTE)
-                result = type_builtin(TYPE_BYTE);
-            else if (integer_like)
-                result = type_builtin(TYPE_INT);
-            else if (base_value->kind == TYPE_FLOAT ||
-                     exponent_value->kind == TYPE_FLOAT)
-                result = type_builtin(TYPE_FLOAT);
-            else
-                result = type_builtin(TYPE_NUMBER);
-        } else {
-            /* Narrow to wide: integer operands with a non-negative literal
-             * exponent stay int; a float operand forces float; anything
-             * else (including a possibly negative exponent) is number. */
-            const bool integer_operands =
-                base_value->kind == TYPE_INT &&
-                exponent_value->kind == TYPE_INT;
-            if (integer_operands) {
-                result = non_negative_int_literal(
-                             args.size() > 1 ? args[1] : nullptr)
-                             ? type_builtin(TYPE_INT)
-                             : type_builtin(TYPE_NUMBER);
-            } else if (base_value->kind == TYPE_FLOAT ||
-                       exponent_value->kind == TYPE_FLOAT) {
-                result = type_builtin(TYPE_FLOAT);
-            } else {
-                result = type_builtin(TYPE_NUMBER);
-            }
-        }
+        result = pow_result(base_value, exponent_value);
         return true;
     }
 
