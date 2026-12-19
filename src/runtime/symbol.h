@@ -152,11 +152,11 @@ std::uint64_t type_value_member_mask(const struct value_t *value);
 bool report_type_name_as_value(const char *package, const char *name);
 
 struct type_constraint {
-    enum type_constraint_kind kind;
+    enum type_constraint_kind kind = TYPE_ANY;
     /* Interned; used by TYPE_NAMED and the inner type of ref/weak. */
-    const char *name;
-    const char *source;
-    bool nullable;
+    const char *name = NULL;
+    const char *source = NULL;
+    bool nullable = false;
     /*
      * Runtime arity for pair/tuple constraints; zero means "not fixed" (or
      * not applicable).  The runtime cannot inspect the static detail graph,

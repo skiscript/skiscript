@@ -14,6 +14,11 @@
 #include <utility>
 #include <vector>
 
+#if defined(__APPLE__)
+#include <climits>
+#include <mach-o/dyld.h>
+#endif
+
 #include "runtime_state.h"
 
 std::mutex &command_environment_mutex() {
@@ -90,6 +95,16 @@ std::string platform_executable_path() {
         readlink("/proc/self/exe", buffer, sizeof buffer - 1);
     if (length > 0)
         return std::string(buffer, (size_t)length);
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::vector<char> buffer(size + 1, '\0');
+    if (_NSGetExecutablePath(buffer.data(), &size) == 0) {
+        char resolved[PATH_MAX];
+        if (realpath(buffer.data(), resolved))
+            return std::string(resolved);
+        return std::string(buffer.data());
+    }
 #endif
     return std::string();
 }

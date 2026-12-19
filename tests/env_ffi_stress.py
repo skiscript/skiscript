@@ -212,7 +212,7 @@ def child_process_worker(tmp):
             child_cwd = line[len("cwd="):]
         elif line.startswith("status="):
             status = line[len("status="):]
-    if child_cwd.replace("\\", "/").rstrip("/") != directory_text.rstrip("/"):
+    if os.path.realpath(child_cwd) != os.path.realpath(directory):
         print(f"FAIL child process env/cwd: cwd {child_cwd!r} != "
               f"{directory_text!r} (status={status})", file=sys.stderr)
         ok = False

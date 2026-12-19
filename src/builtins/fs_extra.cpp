@@ -200,9 +200,18 @@ struct value_t *fs_do_mkdir(const fs::path &path, bool recursive,
                                    : fs::create_directory(path, error);
     if (error) {
         std::error_code exists_error;
-        if (exist_ok && fs::is_directory(path, exists_error) &&
-            !exists_error)
-            return newboolval(false);
+        const bool is_directory = fs::is_directory(path, exists_error);
+        if (!exists_error && is_directory) {
+            if (exist_ok)
+                return newboolval(false);
+            ski_fs::raise_error("fs.already_exists", "path already exists");
+            return NULL;
+        }
+        if (!exists_error && fs::exists(path, exists_error)) {
+            ski_fs::raise_error("fs.not_dir",
+                                  "path exists and is not a directory");
+            return NULL;
+        }
         ski_fs::report_error(error, "cannot create directory");
         return NULL;
     }
@@ -213,13 +222,13 @@ struct value_t *fs_do_mkdir(const fs::path &path, bool recursive,
             ski_fs::report_error(exists_error, "cannot inspect path");
             return NULL;
         }
-        if (!exist_ok) {
-            ski_fs::raise_error("fs.already_exists", "path already exists");
+        if (!is_directory) {
+            ski_fs::raise_error("fs.not_dir",
+                                  "path exists and is not a directory");
             return NULL;
         }
-        if (!is_directory) {
-            ski_fs::raise_error("fs.already_exists",
-                                  "path exists and is not a directory");
+        if (!exist_ok) {
+            ski_fs::raise_error("fs.already_exists", "path already exists");
             return NULL;
         }
         return newboolval(false);

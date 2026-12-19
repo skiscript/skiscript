@@ -597,9 +597,11 @@ const TypeNode *type_from_constraint(const struct type_constraint *type) {
             return type_nullable(node);
         return node;
     }
+    const bool named =
+        type->kind == TYPE_NAMED || type->kind == TYPE_VAR;
     const TypeNode *node =
-        intern_type(type->kind, type->name ? type->name : "",
-                    type->source ? type->source : "", false,
+        intern_type(type->kind, named && type->name ? type->name : "",
+                    named && type->source ? type->source : "", false,
                     std::vector<const TypeNode *>());
     node = expand_generic_defaults(node);
     return type->nullable ? type_nullable(node) : node;

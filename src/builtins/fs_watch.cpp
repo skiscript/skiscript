@@ -367,14 +367,31 @@ class watcher_state : public std::enable_shared_from_this<watcher_state> {
 
     bool collect(long long timeout_ms, std::vector<watch_event> &out) {
         std::unique_lock<std::mutex> guard(mutex_);
+        const auto deadline =
+            std::chrono::steady_clock::now() +
+            std::chrono::milliseconds(timeout_ms > 0 ? timeout_ms : 0);
         if (timeout_ms > 0) {
-            condition_.wait_for(guard,
-                                std::chrono::milliseconds(timeout_ms),
-                                [this] { return !events_.empty() || closed(); });
+            condition_.wait_until(guard, deadline,
+                                  [this] { return !events_.empty() || closed(); });
         }
-        while (!events_.empty()) {
-            out.push_back(std::move(events_.front()));
-            events_.pop_front();
+        while (true) {
+            while (!events_.empty()) {
+                out.push_back(std::move(events_.front()));
+                events_.pop_front();
+            }
+            if (timeout_ms <= 0 || closed())
+                break;
+            /* Backends may deliver one burst in several callbacks (FSEvents
+             * does); give follow-up events a short window before returning. */
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline)
+                break;
+            const auto settle_deadline = std::min(
+                deadline, now + std::chrono::milliseconds(20));
+            condition_.wait_until(guard, settle_deadline,
+                                  [this] { return !events_.empty() || closed(); });
+            if (events_.empty())
+                break;
         }
         return true;
     }
@@ -871,11 +888,19 @@ class mac_backend final : public platform_backend {
     bool start(watcher_state &state, const fs::path &watch_root,
                bool recursive, std::string &error,
                const char *&kind) override {
-        (void)recursive;
+        recursive_ = recursive;
         state_ = &state;
         root_ = ski::path_to_utf8_generic(watch_root);
         while (root_.size() > 1 && root_.back() == '/')
             root_.pop_back();
+        /* FSEvents reports canonical paths (e.g. /private/var for /var), so
+         * resolve symlinks in the root before comparing prefixes. */
+        {
+            std::error_code ec;
+            const fs::path canonical = fs::canonical(watch_root, ec);
+            if (!ec)
+                root_ = ski::path_to_utf8_generic(canonical);
+        }
         CFStringRef path = CFStringCreateWithCString(
             kCFAllocatorDefault, root_.c_str(), kCFStringEncodingUTF8);
         if (!path) {
@@ -969,7 +994,12 @@ class mac_backend final : public platform_backend {
             const std::string absolute = event_paths[i];
             const std::string relative =
                 relative_to_root(backend->root_, absolute);
-            if (relative.find('/') != std::string::npos &&
+            /* FSEvents also reports the watched directory itself; only
+             * changes inside it are interesting for directory watches. */
+            if (relative.empty() && !backend->state_->watch_file())
+                continue;
+            if (!backend->recursive_ &&
+                relative.find('/') != std::string::npos &&
                 !backend->state_->watch_file())
                 continue;
             const bool is_dir = (f & kFSEventStreamEventFlagItemIsDir) != 0;
@@ -992,6 +1022,7 @@ class mac_backend final : public platform_backend {
     }
 
     watcher_state *state_ = nullptr;
+    bool recursive_ = false;
     std::string root_;
     FSEventStreamRef stream_ = nullptr;
     dispatch_queue_t queue_ = nullptr;

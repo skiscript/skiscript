@@ -537,6 +537,9 @@ def check_extended_stdlib():
                     "= fallback"],
     )
     with tempfile.TemporaryDirectory() as env_tmp:
+        # macOS temp dirs live under /var, a symlink to /private/var; the
+        # interpreter reports canonical cwds, so compare canonical paths.
+        env_tmp = os.path.realpath(env_tmp)
         env_worker = os.path.join(env_tmp, "env_worker.ski")
         with open(env_worker, "w", encoding="utf-8") as handle:
             handle.write(
@@ -763,11 +766,12 @@ def check_extended_stdlib():
             'std.console.write(std.process.wait(p));\n',
             stdout="0:hi\ntrue|cmd\n0",
         )
+        true_bin = shutil.which("true") or "/bin/true"
         check(
             "std process spawn repeated close",
             "import std;\n"
             "for (let i = 0; i < 5; i++) {\n"
-            '  let p = std.process.spawn_command("/bin/true");\n'
+            f'  let p = std.process.spawn_command({ski_string(true_bin)});\n'
             "  std.process.wait(p);\n"
             "  std.process.close(p);\n"
             "}\n"
