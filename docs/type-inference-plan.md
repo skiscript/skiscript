@@ -159,10 +159,10 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
   得到 `A.f`，`x?.f` 再叠加可空；
 - 任一成员无法提供该成员/方法时结果保持 `any`。
 
-**8.3.4 空容器。** `let xs = []; xs.append(1); xs[0]` 的元素一直是
-`any`（`typecheck_infer.cpp:133` 的 list 字面量与 append 不更新类型）。
-可以在“没有显式 any、且只出现一种元素”时把写入合并回变量；需要先
-确认与 8.1 的动态容器策略一致。
+**8.3.4 空容器。** **不做**：写入是否执行由运行时 / 控制流决定，
+`let xs = []; xs.append(1); xs[0]` 的元素保持 `any`，与既有
+`unannotated container mutation stays dynamic` 策略一致。需要元素
+类型时请显式注解（`let xs: list[int] = [];`）。
 
 **8.3.5 `on error` 表达式。** **已实现**：结果取成功类型与 handler
 尾部表达式类型的最小 union；handler 前面的语句正常检查，尾部表达式只
@@ -233,6 +233,5 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
 6. 内层赋值改为 join（已实现）；分支合并仍待做；
 7. 模式绑定代入 subject 的泛型实参（已实现）；
 8. 标量存储检查与 return 对齐；
-9. 其余局部项：递归 lambda 的无注解场景、空容器、`on error` 结果类型
-   （递归 lambda 的注解预绑定、默认参数、switch、generator send
-   已实现）。
+9. 其余局部项：递归 lambda 的无注解场景（空容器已决定不做；递归
+   lambda 的注解预绑定、默认参数、switch、generator send 已实现）。
