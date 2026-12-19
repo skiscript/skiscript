@@ -179,6 +179,14 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
             ? type_from_constraint(def->ret_type)
             : NULL;
     bool is_generator = def->is_generator != 0;
+    /* Context propagation for the result: an unannotated lambda returning
+     * into a known function type is checked against that result type.  The
+     * actual signature is still computed separately for the final compare. */
+    if (!return_expected && !is_generator && expected_signature) {
+        const TypeNode *hint = type_function_result(expected);
+        if (hint && hint->kind != TYPE_ANY)
+            return_expected = hint;
+    }
     const TypeNode *declared_generator = NULL;
     if (is_generator && return_expected &&
         return_expected->kind == TYPE_GENERATOR) {

@@ -1125,7 +1125,17 @@ def run_cases():
 
     check("lambda context rejects a float result for int",
           "let f: (int) -> int = x -> x**0.5;\n",
-          stderr="type error: expected (int) -> int, got (int) -> float")
+          stderr="type error: expected int, got float")
+
+    check("lambda return inherits the expected result type",
+          "let f: () -> list[int] = () -> [];\n"
+          "std.console.write_line(str((f()).length()));\n",
+          not_stderr="type warning",
+          stdout_all=["0"])
+
+    check("lambda return context checks container elements",
+          "let f: () -> list[int] = () -> [\"a\"];\n",
+          stderr="type error: expected int, got string")
 
     check("nested function type syntax",
           "import std;\n"

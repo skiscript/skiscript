@@ -339,6 +339,19 @@ bool Checker::check_expr_impl(struct ast *expr, const TypeNode *expected, Env &e
         check_funcdef(def, env, nullptr, expected);
         const TypeNode *actual =
             function_type_from_def(def, env, expected);
+        /* The body was checked against the context's result type, so the
+         * final signature compare should not warn about a return type it
+         * already validated (for example an empty list literal). */
+        if (actual && !def->ret_type && !def->is_generator &&
+            type_is_function_signature(actual)) {
+            const TypeNode *context_result = type_function_result(expected);
+            if (context_result && context_result->kind != TYPE_ANY) {
+                std::vector<const TypeNode *> args = actual->args;
+                if (!args.empty())
+                    args.back() = context_result;
+                actual = type_rebuild(actual, args, actual->rest);
+            }
+        }
         return warn_or_error(actual, expected, expr->line,
                              expr->column, explicit_cast,
                              force_element);
