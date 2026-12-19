@@ -119,7 +119,8 @@ type_var_store_fn type_var_store_checker();
  * Installed by the interpreter; null accepts (erased semantics). */
 using type_arg_constraint_fn = bool (*)(
     const struct type_constraint *arg, const char *constraint_text,
-    const std::vector<std::string> &type_vars, std::string &error);
+    const std::vector<std::string> &type_vars, const char *source,
+    std::string &error);
 void set_type_arg_constraint_checker(type_arg_constraint_fn checker);
 type_arg_constraint_fn type_arg_constraint_checker();
 

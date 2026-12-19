@@ -193,6 +193,11 @@ bool validate_type_env_bindings(eval_context &context, std::size_t mark,
         type_vars.insert(type_vars.end(),
                          receiver_def->generic_params.begin(),
                          receiver_def->generic_params.end());
+    /* Constraint names resolve in the source that declared them. */
+    const std::string source =
+        code && !code->source.empty()
+            ? code->source
+            : std::string(diag_current_source_name());
     for (std::size_t i = mark; i < context.type_env_bindings.size(); ++i) {
         const type_env_binding &binding = context.type_env_bindings[i];
         if (!binding.name || !binding.type)
@@ -213,7 +218,7 @@ bool validate_type_env_bindings(eval_context &context, std::size_t mark,
             continue;
         std::string error;
         if (!check(binding.type.get(), constraint.c_str(), type_vars,
-                   error)) {
+                   source.c_str(), error)) {
             yyerror("%s for type parameter %s", error.c_str(),
                     binding.name);
             return false;

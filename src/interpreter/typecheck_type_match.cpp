@@ -662,9 +662,12 @@ struct type_instance_installer {
  * variables.  Interned TypeNodes make the result stable for the process, so
  * the parsed form is cached per (text, variable set). */
 const TypeNode *parse_constraint_text(const std::string &text,
-                                      const std::vector<std::string> &vars) {
+                                      const std::vector<std::string> &vars,
+                                      const char *source) {
     static std::unordered_map<std::string, const TypeNode *> cache;
     std::string key = text;
+    key += '\x1e';
+    key += source ? source : "";
     for (const std::string &var : vars) {
         key += '\x1f';
         key += var;
@@ -676,8 +679,7 @@ const TypeNode *parse_constraint_text(const std::string &text,
     std::vector<struct type_constraint *> parsed;
     std::string error;
     const TypeNode *node = nullptr;
-    if (parse_type_list_text(text, diag_current_source_name().c_str(), parsed,
-                             error, true, &var_set) &&
+    if (parse_type_list_text(text, source, parsed, error, true, &var_set) &&
         !parsed.empty()) {
         node = type_from_constraint(parsed[0]);
     }
@@ -733,6 +735,29 @@ ConstraintMatch constraint_match(const TypeNode *actual,
         }
         return result;
     }
+    /* User types are matched structurally against a protocol: the static
+     * checker stays lenient for builtin-kind protocols, but at runtime the
+     * registry knows whether the type really conforms. */
+    if (declared->kind == TYPE_NAMED && actual->kind == TYPE_NAMED) {
+        structtype_lookup_result declared_lookup;
+        if (lookup_named_type(declared, declared_lookup) &&
+            declared_lookup.protocol) {
+            structtype_lookup_result actual_lookup;
+            if (lookup_named_type(actual, actual_lookup)) {
+                const type_def *actual_def =
+                    actual_lookup.structure
+                        ? static_cast<const type_def *>(
+                              actual_lookup.structure)
+                        : static_cast<const type_def *>(
+                              actual_lookup.enumeration);
+                if (actual_def)
+                    return structtype_satisfies_protocol(
+                               actual_def, declared_lookup.protocol)
+                               ? ConstraintMatch::Ok
+                               : ConstraintMatch::Mismatch;
+            }
+        }
+    }
     switch (match_type(actual, declared)) {
         case MatchResult::Ok:
             return ConstraintMatch::Ok;
@@ -745,11 +770,12 @@ ConstraintMatch constraint_match(const TypeNode *actual,
 
 bool check_type_arg_satisfies_constraint(
     const struct type_constraint *arg, const char *constraint_text,
-    const std::vector<std::string> &type_vars, std::string &error) {
+    const std::vector<std::string> &type_vars, const char *source,
+    std::string &error) {
     if (!arg || !constraint_text || !*constraint_text)
         return true;
-    const TypeNode *declared = parse_constraint_text(constraint_text,
-                                                     type_vars);
+    const TypeNode *declared =
+        parse_constraint_text(constraint_text, type_vars, source);
     if (!declared)
         return true;
     const TypeNode *actual = type_from_constraint(arg);
@@ -773,9 +799,9 @@ bool check_type_arg_satisfies_constraint(
 bool type_arg_satisfies_constraint(const struct type_constraint *arg,
                                    const char *constraint_text,
                                    const std::vector<std::string> &type_vars,
-                                   std::string &error) {
+                                   const char *source, std::string &error) {
     return detail::check_type_arg_satisfies_constraint(
-        arg, constraint_text, type_vars, error);
+        arg, constraint_text, type_vars, source, error);
 }
 
 namespace {

@@ -115,12 +115,26 @@ ts_test("closure keeps type env", func() {
 func meta_need_hash[T Hashable](x: T) { return x; }
 func meta_forward[U any](x: U) { return meta_need_hash[U](x); }
 
+struct MetaHashable { id: int; }
+impl MetaHashable {
+  func dict_hash(self): int { return self.id; }
+  func key_eq(self, other): bool { return self.id == other.id; }
+}
+struct MetaPlain { items: list[int]; }
+
 ts_test("runtime constraint check", func() {
   ts_eq(meta_forward[string]("s"), "s");
   ts_eq(meta_forward[int](5), 5);
   let bad: any = [1, 2];
   let result = std.result.capture(func() { meta_forward[list](bad); });
   ts_eq(std.result.is_err(result), true);
+  let good = MetaHashable { id: 1 };
+  ts_eq(meta_forward[MetaHashable](good).id, 1);
+  let plain = MetaPlain { items: [1, 2] };
+  let rejected = std.result.capture(func() {
+    meta_forward[MetaPlain](plain);
+  });
+  ts_eq(std.result.is_err(rejected), true);
 });
 
 ts_finish();

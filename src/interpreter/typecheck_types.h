@@ -229,7 +229,7 @@ const TypeNode *instantiate_type(const TypeNode *type,
 bool type_arg_satisfies_constraint(const struct type_constraint *arg,
                                    const char *constraint_text,
                                    const std::vector<std::string> &type_vars,
-                                   std::string &error);
+                                   const char *source, std::string &error);
 
 } // namespace typecheck
 } // namespace ski
