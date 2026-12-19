@@ -126,7 +126,7 @@
 | `func h(x = 1)` | **已实现**：无注解参数的默认值参与推导（`null` / `any` 默认值保持动态） | `int` |
 | `x -> { x[0]; x + 1; }` | 多个使用点无法合并时回退 `any`（`typecheck_param_infer.cpp:95`） | 对 union 约束做最小分发后再求交 |
 | 前向 / 相互递归调用 | **已实现**：lint / LSP 在整份文件解析完后再检查（`enable_deferred_checks`），函数声明解析时已登记；未标注返回值的函数仍受检查顺序限制 | 带注解的签名全部可见；未注解的返回值可再做迭代或依赖排序 |
-| `let f = n -> ... f(n - 1);` | 先推导右值再绑定（`typecheck_stmt.cpp:26`），递归引用为 `any` | 预声明绑定（上下文签名或占位类型变量） |
+| `let f = n -> ... f(n - 1);` | **部分实现**：名字不在外层作用域且 lambda 引用自身时，先预绑定参数签名（来自 `func(...)` 注解）；无注解的参数 / 返回值仍为 `any` | 无注解时用占位类型变量或一次假设再验证 |
 | `for v in (list[int] \| list[string])` | `iterable_element` 无 union 分支，元素为 `any` | `int \| string` |
 | `let Box { value } = b;`（`b: Box[int]`） | **已实现**：用 subject 的实例参数实例化模式字段类型 | `int` |
 | `expr on error (e) { ... }` | **已实现**：`e` 为 `error`，handler 体总会被检查；表达式结果仍为 `any`（错误路径可能返回不同类型） | 结果可按上下文 join |
@@ -237,5 +237,6 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
 6. 内层赋值改为 join（已实现）；分支合并仍待做；
 7. 模式绑定代入 subject 的泛型实参（已实现）；
 8. 标量存储检查与 return 对齐；
-9. 其余局部项：递归 lambda、空容器、`on error` 结果类型
-   （默认参数、switch、generator send 已实现）。
+9. 其余局部项：递归 lambda 的无注解场景、空容器、`on error` 结果类型
+   （递归 lambda 的注解预绑定、默认参数、switch、generator send
+   已实现）。

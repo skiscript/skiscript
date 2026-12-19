@@ -45,6 +45,24 @@ const TypeNode *narrow_any_of(const TypeNode *type,
     return type_container(TYPE_UNION, kept);
 }
 
+/* True when the lambda body mentions `name`.  Shadowing scopes define the
+ * name in a child environment, so a pre-bound outer meaning stays harmless. */
+bool lambda_refers_to(const struct ast *node, const char *name) {
+    bool found = false;
+    ski::ast_analysis::walk_ast(
+        node, [&](const struct ast *item) {
+            if (found)
+                return ski::ast_analysis::AstWalkAction::Stop;
+            if (item && item->nodetype == 'N') {
+                const char *ref = ((const struct symref *)item)->name;
+                if (ref && std::strcmp(ref, name) == 0)
+                    found = true;
+            }
+            return ski::ast_analysis::AstWalkAction::Continue;
+        });
+    return found;
+}
+
 /* Conservative "this statement never falls through" test, used to narrow
  * the statements after an if whose branch always returns / unwinds. */
 bool stmt_terminates(const struct ast *stmt) {
@@ -84,6 +102,24 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
     switch (stmt->nodetype) {
         case 'D': {
             struct symdef *def = (struct symdef *)stmt;
+            const char *name = def->name ? def->name : "";
+            /* A recursive lambda is not in scope in its own initializer, but
+             * nothing else can give the name a meaning here: pre-bind the
+             * annotated parameter signature so each branch is still checked
+             * (the result stays `any` unless it was annotated).  An existing
+             * outer binding keeps its shadowing semantics. */
+            if (def->v && def->v->nodetype == 'Z' && *name &&
+                !env.lookup(name) && lambda_refers_to(def->v, name)) {
+                struct funcdef *lambda = (struct funcdef *)def->v;
+                if (!lambda->is_generator) {
+                    FunctionSig sig = signature_from_symlist(lambda->sl);
+                    sig.result =
+                        lambda->ret_type
+                            ? type_from_constraint(lambda->ret_type)
+                            : type_any();
+                    env.define(name, function_type_from_sig(sig), false);
+                }
+            }
             const TypeNode *declared = type_any();
             bool fixed = false;
             if (def->type) {
@@ -99,8 +135,7 @@ bool Checker::check_stmt(struct ast *stmt, Env &env){
             } else {
                 declared = def->v ? infer(def->v, env) : type_any();
             }
-            const char *name = def->name ? def->name : "";
-            invalidate_root_facts(env, name ? name : "");
+            invalidate_root_facts(env, name);
             env.define(name, declared, fixed);
             if (def->exported) {
                 env.vars[name].exported = true;

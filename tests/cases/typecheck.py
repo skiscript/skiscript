@@ -1345,6 +1345,21 @@ def run_cases():
           "}\n",
           stderr="type error: expected string, got int")
 
+    check("recursive function value checks its own parameters",
+          "let f = func(n: int): int {\n"
+          "  if n <= 0 { return 0; }\n"
+          "  return f(\"x\");\n"
+          "};\n",
+          stderr="type error: expected int, got string")
+
+    check("recursive function value keeps branch types",
+          "let fact = func(n: int): int {\n"
+          "  if n <= 1 { return 1; }\n"
+          "  return n * fact(n - 1);\n"
+          "};\n"
+          "std.console.write_line(str(fact(4)));\n",
+          stdout_all=["24"])
+
     check("default parameter value infers the parameter type",
           "func takes_string(v: string) {}\n"
           "func f(x = 1) { takes_string(x); }\n",
