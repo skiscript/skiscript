@@ -1137,6 +1137,19 @@ def run_cases():
           "let f: () -> list[int] = () -> [\"a\"];\n",
           stderr="type error: expected int, got string")
 
+    check("lambda parameter infers Iterable from a for loop",
+          "let f = x -> { for y in x { std.console.write_line(str(y)); }; };\n"
+          "f([1, 2]);\n",
+          stdout_all=["1", "2"])
+
+    check("lambda Iterable inference rejects a non-iterable",
+          "let f = x -> { for y in x { std.console.write_line(str(y)); }; };\n"
+          "f(1);\n",
+          stderr="type error: expected Iterable[any], got int")
+
+    check("mixed uses keep the lambda parameter unconstrained",
+          "let f = x -> { for y in x { std.console.write(str(y)); }; x + 1; };\n")
+
     check("nested function type syntax",
           "import std;\n"
           "struct S { f: ((int) -> int) -> int; }\n"

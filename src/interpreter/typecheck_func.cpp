@@ -1,5 +1,7 @@
 #include "typecheck_checker.h"
 
+#include "compiler_analysis.h"
+
 #include <cstdio>
 #include <cstring>
 
@@ -30,6 +32,106 @@ struct GenericVarScopeGuard {
             scopes.pop_back();
     }
 };
+
+} // namespace
+
+namespace {
+
+const char *symref_name(const struct ast *node) {
+    if (!node || node->nodetype != 'N')
+        return nullptr;
+    const char *name = ((const struct symref *)node)->name;
+    return name && *name ? name : nullptr;
+}
+
+/* Combine two constraints.  The result must be accepted by both use
+ * sites; when neither type accepts the other we fall back to `any`
+ * rather than inventing an intersection the checker cannot consume. */
+const TypeNode *intersect_constraints(const TypeNode *a, const TypeNode *b) {
+    if (!a)
+        return b;
+    if (!b)
+        return a;
+    if (a->kind == TYPE_ANY || b->kind == TYPE_ANY)
+        return type_any();
+    if (match_type(a, b) == MatchResult::Ok)
+        return a;
+    if (match_type(b, a) == MatchResult::Ok)
+        return b;
+    return type_any();
+}
+
+/*
+ * First pass of parameter inference: a conservative syntactic scan of the
+ * body collects closed-set constraints for unannotated parameters.  A
+ * parameter shadowed anywhere in the body is skipped, so a use can never be
+ * attributed to the wrong binding.
+ */
+void scan_param_constraints(
+    struct funcdef *def,
+    std::unordered_map<std::string, const TypeNode *> &out) {
+    if (!def || !def->ast)
+        return;
+    std::unordered_set<std::string> params;
+    for (struct symlist *item = def->sl; item; item = item->next) {
+        const char *name =
+            item->sym && item->sym->name ? item->sym->name : "";
+        if (!item->type && !item->variadic && *name &&
+            std::strcmp(name, "self") != 0 &&
+            !symlist_pattern_ast(item))
+            params.insert(name);
+    }
+    if (params.empty())
+        return;
+    std::unordered_set<std::string> declared;
+    ski::compiler_analysis::collect_local_declared_names(def->ast,
+                                                         declared);
+    for (auto it = params.begin(); it != params.end();) {
+        if (declared.count(*it))
+            it = params.erase(it);
+        else
+            ++it;
+    }
+    if (params.empty())
+        return;
+
+    std::unordered_map<std::string, int> uses;
+    std::unordered_map<std::string, int> iterable_uses;
+    ski::ast_analysis::walk_ast(
+        def->ast,
+        [&](const struct ast *node) {
+            if (node->nodetype == 'N') {
+                const char *name = symref_name(node);
+                if (name && params.count(name))
+                    ++uses[name];
+            } else if (node->nodetype == 'F') {
+                const struct forinloop *loop =
+                    (const struct forinloop *)node;
+                /* Two-variable loops destructure the element; without a
+                 * known element type the constraint would be too coarse. */
+                if (loop->value_name)
+                    return ski::ast_analysis::AstWalkAction::Continue;
+                const char *name = symref_name(loop->iterable);
+                if (name && params.count(name))
+                    ++iterable_uses[name];
+            }
+            return ski::ast_analysis::AstWalkAction::Continue;
+        });
+    /* Only keep a constraint when every use of the parameter is explained
+     * by it; a mixed-use parameter stays unconstrained instead of being
+     * wrongly narrowed. */
+    for (const auto &entry : iterable_uses) {
+        if (uses[entry.first] != entry.second)
+            continue;
+        const TypeNode *constraint = type_named_generic(
+            "std.traits", "Iterable", {type_any()});
+        auto it = out.find(entry.first);
+        out[entry.first] = it == out.end()
+                               ? constraint
+                               : intersect_constraints(it->second,
+                                                       constraint);
+    }
+}
 
 } // namespace
 
@@ -114,6 +216,13 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
     local.parent = &env;
     const bool expected_signature =
         expected && type_is_function_signature(expected);
+    /* Context is authoritative when present; otherwise run the constraint
+     * scan before the body check. */
+    std::unordered_map<std::string, const TypeNode *> scanned_constraints;
+    if (!expected_signature)
+        scan_param_constraints(def, scanned_constraints);
+    if (!scanned_constraints.empty())
+        scanned_param_types[def] = scanned_constraints;
     std::size_t param_index = 0;
     for (struct symlist *item = def->sl; item; item = item->next) {
         const char *name =
@@ -145,6 +254,12 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
                                                        param_index);
             if (hint && hint->kind != TYPE_ANY) {
                 type = hint;
+                fixed = true;
+            }
+        } else if (!annotated && !item->variadic) {
+            auto scanned = scanned_constraints.find(name);
+            if (scanned != scanned_constraints.end()) {
+                type = scanned->second;
                 fixed = true;
             }
         }
@@ -421,8 +536,18 @@ const TypeNode *Checker::function_type_from_def(struct funcdef *def, Env &env, c
             sig.rest = type;
             continue;
         }
-        if (type->kind == TYPE_ANY && use_expected)
+        if (type->kind == TYPE_ANY && use_expected) {
             type = type_function_param(expected, index);
+        } else if (type->kind == TYPE_ANY) {
+            auto scanned = scanned_param_types.find(def);
+            if (scanned != scanned_param_types.end()) {
+                const char *name =
+                    item->sym && item->sym->name ? item->sym->name : "";
+                auto entry = scanned->second.find(name);
+                if (entry != scanned->second.end())
+                    type = entry->second;
+            }
+        }
         params.push_back(type);
         ++index;
     }

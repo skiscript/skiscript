@@ -49,6 +49,10 @@ struct Checker : public BuiltinContext {
     std::unordered_map<std::string, StaticTypeInfo> static_types;
     std::unordered_map<const struct ast *, std::vector<const TypeNode *>>
         generic_literal_args;
+    /* Parameter constraints solved from a lambda body scan. */
+    std::unordered_map<const struct funcdef *,
+                       std::unordered_map<std::string, const TypeNode *>>
+        scanned_param_types;
     std::vector<const TypeNode *> return_types;
     /* Return expression types collected for functions without an explicit
      * return annotation, one stack entry per function being checked. */
