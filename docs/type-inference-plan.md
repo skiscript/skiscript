@@ -119,7 +119,7 @@ strict 模式在 `let` / `const` 声明处报告
 
 | 语法点 | 现状 | 应收窄为 |
 | --- | --- | --- |
-| `let x: string = 1;` | 不报错：`check_store_expr` 对非 `needs_static_check` 的标量直接返回（`typecheck_expr.cpp:307`） | 与 `return` 一致，按 `match_type` / 标量隐式转换检查 |
+| `let x: string = 1;` | **已实现**：所有延迟边界统一走 `type_store_relation`（包含 / 隐式转化 / 隐式解包；可能收窄时警告，确定不匹配报错） | 与 `return` 一致 |
 | `func h(x = 1)` | **已实现**：无注解参数的默认值参与推导（`null` / `any` 默认值保持动态） | `int` |
 | `x -> { x[0]; x + 1; }` | 多个使用点无法合并时回退 `any`（`typecheck_param_infer.cpp:95`） | 对 union 约束做最小分发后再求交 |
 | 前向 / 相互递归调用 | **已实现**：lint / LSP 在整份文件解析完后再检查（`enable_deferred_checks`），函数声明解析时已登记；未标注返回值的函数仍受检查顺序限制 | 带注解的签名全部可见；未注解的返回值可再做迭代或依赖排序 |
@@ -233,6 +233,6 @@ subject 收窄与语句 match 共用 `prepare_match_arm`。
 5. 可空 / 真值 / 提前返回 / 三元 / switch 收窄（已实现）；
 6. 内层赋值改为 join（已实现）；分支合并仍待做；
 7. 模式绑定代入 subject 的泛型实参（已实现）；
-8. 标量存储检查与 return 对齐；
+8. 标量存储检查与 return 对齐（已落地：`type_store_relation`）；
 9. 其余局部项：递归 lambda 的无注解场景（空容器已决定不做；递归
    lambda 的注解预绑定、默认参数、switch、generator send 已实现）。
