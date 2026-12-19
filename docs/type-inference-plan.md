@@ -128,7 +128,7 @@
 | 前向 / 相互递归调用 | **已实现**：lint / LSP 在整份文件解析完后再检查（`enable_deferred_checks`），函数声明解析时已登记；未标注返回值的函数仍受检查顺序限制 | 带注解的签名全部可见；未注解的返回值可再做迭代或依赖排序 |
 | `let f = n -> ... f(n - 1);` | 先推导右值再绑定（`typecheck_stmt.cpp:26`），递归引用为 `any` | 预声明绑定（上下文签名或占位类型变量） |
 | `for v in (list[int] \| list[string])` | `iterable_element` 无 union 分支，元素为 `any` | `int \| string` |
-| `let Box { value } = b;`（`b: Box[int]`） | 字段取模式自身定义的类型 `T`，不代入 subject 实参（`typecheck_pattern.cpp:235`） | `int`（用 subject 的实例参数实例化） |
+| `let Box { value } = b;`（`b: Box[int]`） | **已实现**：用 subject 的实例参数实例化模式字段类型 | `int` |
 | `expr on error (e) { ... }` | `e` 为 `any`（`typecheck_stmt.cpp:442`） | `error` |
 | 内层作用域赋值 | `x` 被直接改成 `any`（`typecheck_assign.cpp:62`） | 与既有类型 `join`，或分支结束后合并 |
 
@@ -222,6 +222,6 @@
 4. `match` 表达式结果合并（已实现；arm 内 subject 收窄待做）；
 5. 可空 / 真值 / 提前返回 / 三元收窄（已实现；switch 待做）；
 6. 内层赋值改为 join 或分支合并；
-7. 模式绑定代入 subject 的泛型实参；
+7. 模式绑定代入 subject 的泛型实参（已实现）；
 8. 标量存储检查与 return 对齐；
 9. 其余局部项：递归 lambda、空容器、`on error`、默认参数、switch。

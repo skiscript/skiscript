@@ -232,6 +232,12 @@ void Checker::bind_pattern_types(const struct ast *node, const TypeNode *value, 
                     }
                 }
 
+                /* The pattern names a generic type without arguments; take
+                 * the arguments from the matched value so `Box { value }`
+                 * over `Box[int]` binds `value` as int. */
+                TypeBindings pattern_bindings;
+                const bool has_pattern_bindings =
+                    value && generic_bindings_for(value, pattern_bindings);
                 for (struct pattern_field *field = pattern->fields;
                      field; field = field->next) {
                     const TypeNode *field_type = type_any();
@@ -257,6 +263,9 @@ void Checker::bind_pattern_types(const struct ast *node, const TypeNode *value, 
                             if (fit != static_fields->end())
                                 field_type = fit->second;
                         }
+                        if (has_pattern_bindings && field_type)
+                            field_type = instantiate_type(
+                                field_type, pattern_bindings);
                         bind_pattern_types(field->pattern, field_type,
                                            env, fixed,
                                            allow_unproven_tuple);

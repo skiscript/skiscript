@@ -1336,6 +1336,15 @@ def run_cases():
           "}\n",
           stderr="type error: expected list[int], got list[union[int, string]]")
 
+    check("pattern bindings use the subject's generic arguments",
+          "struct Box[T any] { value: T; }\n"
+          "func takes_string(v: string) {}\n"
+          "func f(b: Box[int]) {\n"
+          "  let Box { value } = b;\n"
+          "  takes_string(value);\n"
+          "}\n",
+          stderr="type error: expected string, got int")
+
     check("binary operator distributes over a union",
           "func takes_string(v: string) {}\n"
           "func f(x: int | string) {\n"
