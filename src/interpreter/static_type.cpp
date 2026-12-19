@@ -276,13 +276,47 @@ const TypeNode *intern_type(enum type_constraint_kind kind,
                             int optional_params = 0,
                             bool variadic = false,
                             const TypeNode *rest = nullptr) {
+    /*
+     * Consecutive identical requests are common while checking one
+     * expression (field reads, coercions), so remember the last result per
+     * thread before paying for the key string, the pool lock and the hash.
+     */
+    struct memo_entry {
+        enum type_constraint_kind kind = TYPE_ANY;
+        std::string name;
+        std::string source;
+        bool nullable = false;
+        std::vector<const TypeNode *> args;
+        int optional_params = 0;
+        bool variadic = false;
+        const TypeNode *rest = nullptr;
+        const TypeNode *node = nullptr;
+    };
+    static thread_local memo_entry memo;
+    if (memo.node && memo.kind == kind && memo.nullable == nullable &&
+        memo.optional_params == optional_params &&
+        memo.variadic == variadic && memo.rest == rest &&
+        memo.name == name && memo.source == source &&
+        memo.args == args) {
+        return memo.node;
+    }
     std::string key = node_key(kind, name, source, nullable, args,
                                optional_params, variadic, rest);
     std::lock_guard<std::mutex> lock(type_pool_mutex());
     auto &pool = type_pool();
     auto it = pool.find(key);
-    if (it != pool.end())
+    if (it != pool.end()) {
+        memo.kind = kind;
+        memo.name = name;
+        memo.source = source;
+        memo.nullable = nullable;
+        memo.args = args;
+        memo.optional_params = optional_params;
+        memo.variadic = variadic;
+        memo.rest = rest;
+        memo.node = it->second.get();
         return it->second.get();
+    }
 
     std::unique_ptr<TypeNode> node(new TypeNode());
     node->kind = kind;
@@ -296,6 +330,15 @@ const TypeNode *intern_type(enum type_constraint_kind kind,
     node->display = node_display(kind, name, args, nullable, variadic, rest);
     const TypeNode *raw = node.get();
     pool.emplace(std::move(key), std::move(node));
+    memo.kind = kind;
+    memo.name = name;
+    memo.source = source;
+    memo.nullable = nullable;
+    memo.args = args;
+    memo.optional_params = optional_params;
+    memo.variadic = variadic;
+    memo.rest = rest;
+    memo.node = raw;
     return raw;
 }
 
