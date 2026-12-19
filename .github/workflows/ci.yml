@@ -430,8 +430,13 @@ jobs:
         run: cmake --build build --parallel
 
       # The A64 backend is brought up incrementally; only the JIT-specific
-      # tests are run here so the main macOS job stays independent.
+      # tests are run here so the main macOS job stays independent.  Dump and
+      # debug output are enabled to make arm64-only failures diagnosable from
+      # the CI log.
       - name: Run JIT tests
+        env:
+          SKI_JIT_DUMP: "1"
+          SKI_JIT_DEBUG: "1"
         run: |
           ctest --test-dir build --output-on-failure -R 'jit'
 
