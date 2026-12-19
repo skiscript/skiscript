@@ -137,4 +137,16 @@ ts_test("runtime constraint check", func() {
   ts_eq(std.result.is_err(rejected), true);
 });
 
+struct MetaPair[T any, U any] { first: T; second: U; }
+func meta_make_pair[V any](y: V) {
+  return MetaPair { first: 1, second: y };
+}
+
+ts_test("partial instance keeps known args", func() {
+  let pair = meta_make_pair[string]("s");
+  ts_eq(std.meta.type_args(pair), ["int", "any"]);
+  let full = MetaPair { first: 1, second: "s" };
+  ts_eq(std.meta.type_args(full), ["int", "string"]);
+});
+
 ts_finish();

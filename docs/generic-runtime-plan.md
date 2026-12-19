@@ -1,6 +1,6 @@
 # 泛型运行时信息改进计划
 
-记录泛型系统“统一保留运行时类型信息”的方向与分阶段工作。状态：**进行中**（G1–G3 已完成）。
+记录泛型系统“统一保留运行时类型信息”的方向与分阶段工作。状态：**进行中**（G1–G4 已完成）。
 相关文档：[`generic-reification-plan.md`](generic-reification-plan.md)、
 [`type-inference-plan.md`](type-inference-plan.md)。
 
@@ -39,7 +39,6 @@ Proto（跨线程）           完整类型文本、类型变量名、泛型参�
 ### 仍然丢弃
 
 ```text
-部分未知的字面量          任一实参未知即整体擦除
 非 struct 目标的 ref      ref(list[int]) 句柄没有泛型类型表示
 默认类型实参              运行时不可见
 泛型约束的非确定场景    无法判定时保持擦除（保守放行）
@@ -126,6 +125,12 @@ VM / AST / JIT 下都被 `Hashable` 约束拒绝，`forward[string]` / `forward[
 - 字面量只已知部分实参时，保留已知项、未知项记为 `any`（或引入 partial 表示）；
 - 存储检查按已知项比较；
 - 验收：`Box { value: 1, other: unknown }` 至少保留 `int`。
+
+**已完成**：字面量推断实参时，未知项写为 `any` 而不是整体丢弃
+（`typecheck_literal.cpp`）；运行时把 `any` 当通配符，已知项照常比较，
+因此存储检查不会因未知项误拒。验收见 `tests/ski/generic_meta.ski`
+（`MetaPair { first: 1, second: y }` 在泛型函数内得到 `[int, any]`，完全已知时
+仍是 `[int, string]`）。
 
 ### G5：传输完整性
 

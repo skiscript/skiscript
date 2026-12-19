@@ -256,25 +256,17 @@ bool Checker::check_struct_literal(struct ast *expr, Env &env){
             return false;
         generic_literal_args[expr] = args;
         /* Record inferred arguments on the node so both construction
-         * backends can attach the interned instance at runtime.  Partially
-         * unknown arguments stay erased: a wildcard instance would be
-         * stricter than the erased value it replaces. */
-        bool fully_known = true;
-        for (const TypeNode *arg : args) {
-            if (!type_is_fully_known(arg)) {
-                fully_known = false;
-                break;
-            }
-        }
+         * backends can attach the interned instance at runtime.  Arguments
+         * that are not fully known are kept as `any`: the runtime treats
+         * them as wildcards, so the known arguments still describe the
+         * value without rejecting anything the erased form accepted. */
         if (!has_type_args) {
             struct generic_type_arg *inferred = nullptr;
-            if (fully_known) {
-                struct generic_type_arg **tail = &inferred;
-                for (const TypeNode *arg : args) {
-                    *tail = newgenerictypearg(
-                        type_constraint_from_node(arg));
-                    tail = &(*tail)->next;
-                }
+            struct generic_type_arg **tail = &inferred;
+            for (const TypeNode *arg : args) {
+                *tail = newgenerictypearg(type_constraint_from_node(
+                    type_is_fully_known(arg) ? arg : type_any()));
+                tail = &(*tail)->next;
             }
             /* The latest check wins: an unknown argument clears any earlier
              * narrower instance instead of keeping a stale one. */
