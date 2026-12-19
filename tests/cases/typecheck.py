@@ -1111,6 +1111,22 @@ def run_cases():
           "std.console.write_line(g());\n",
           stdout_all=["6", "7"])
 
+    check("lambda parameters inherit the expected function type",
+          "let f: (int) -> int = x -> x**2;\n"
+          "let g: (int) -> float = x -> x**0.5;\n"
+          "std.console.write_line(f(3));\n"
+          "std.console.write_line(g(9));\n",
+          stdout_all=["9", "3.0"])
+
+    check("lambda argument inherits a callback signature",
+          "func apply(cb: (int) -> int): int { return cb(2); }\n"
+          "std.console.write_line(apply(x -> x + 1));\n",
+          stdout_all=["3"])
+
+    check("lambda context rejects a float result for int",
+          "let f: (int) -> int = x -> x**0.5;\n",
+          stderr="type error: expected (int) -> int, got (int) -> float")
+
     check("nested function type syntax",
           "import std;\n"
           "struct S { f: ((int) -> int) -> int; }\n"

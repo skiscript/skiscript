@@ -343,7 +343,8 @@ struct Checker : public BuiltinContext {
     bool check_type_contracts(const TypeNode *type, int line, int column);
 
     bool check_funcdef(struct funcdef *def, Env &env,
-                       const TypeNode *self_type = nullptr);
+                       const TypeNode *self_type = nullptr,
+                       const TypeNode *expected = nullptr);
 
     bool check_struct_decl(struct struct_node *decl, Env &env);
 

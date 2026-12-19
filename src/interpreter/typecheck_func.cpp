@@ -33,7 +33,7 @@ struct GenericVarScopeGuard {
 
 } // namespace
 
-bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_type){
+bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_type, const TypeNode *expected){
     if (!def)
         return true;
     /* Strict mode nudges exported API boundaries toward annotated
@@ -112,6 +112,9 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
             type_from_constraint(def->method_self_type);
     Env local;
     local.parent = &env;
+    const bool expected_signature =
+        expected && type_is_function_signature(expected);
+    std::size_t param_index = 0;
     for (struct symlist *item = def->sl; item; item = item->next) {
         const char *name =
             item->sym && item->sym->name ? item->sym->name : "";
@@ -131,7 +134,22 @@ bool Checker::check_funcdef(struct funcdef *def, Env &env, const TypeNode *self_
             if (const TypeNode *implied =
                     tuple_pattern_param_type(item))
                 type = implied;
+        } else if (!annotated && !item->variadic &&
+                   expected_signature &&
+                   param_index <
+                       static_cast<std::size_t>(
+                           type_function_param_count(expected))) {
+            /* Context propagation: an unannotated parameter takes the
+             * expected signature's parameter type. */
+            const TypeNode *hint = type_function_param(expected,
+                                                       param_index);
+            if (hint && hint->kind != TYPE_ANY) {
+                type = hint;
+                fixed = true;
+            }
         }
+        if (!item->variadic)
+            ++param_index;
         invalidate_root_facts(local, name);
         local.define(name, type, fixed);
         if (item == def->sl && std::string(name) == "self") {

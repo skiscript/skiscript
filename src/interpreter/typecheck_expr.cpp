@@ -336,7 +336,7 @@ bool Checker::check_expr_impl(struct ast *expr, const TypeNode *expected, Env &e
     if (expected && type_is_function_signature(expected) &&
         expr->nodetype == 'Z') {
         struct funcdef *def = (struct funcdef *)expr;
-        check_funcdef(def, env);
+        check_funcdef(def, env, nullptr, expected);
         const TypeNode *actual =
             function_type_from_def(def, env, expected);
         return warn_or_error(actual, expected, expr->line,

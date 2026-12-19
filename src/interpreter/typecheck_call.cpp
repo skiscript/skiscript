@@ -421,7 +421,7 @@ bool Checker::check_polymorphic_call(const TypeNode *callee_type,
             const TypeNode *expected_pattern =
                 instantiate_type(pattern, bindings);
             struct funcdef *def = (struct funcdef *)arg;
-            check_funcdef(def, env);
+            check_funcdef(def, env, nullptr, expected_pattern);
             actual_types[i] = function_type_from_def(
                 def, env, expected_pattern);
         } else {
