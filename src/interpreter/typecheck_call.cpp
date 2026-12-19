@@ -6,6 +6,21 @@ namespace detail {
 
 namespace {
 
+/* True for a literal non-negative integer expression.  Used to keep the
+ * result of `int ** int` narrow only when the exponent cannot turn it into
+ * a fraction. */
+bool non_negative_int_literal(const struct ast *expr) {
+    if (!expr || expr->nodetype != 'V')
+        return false;
+    const struct value_t *value = ((const struct val *)expr)->val;
+    return value && value->type == T_int &&
+           ((const struct int_value_t *)value)->value >= 0;
+}
+
+} // namespace
+
+namespace {
+
 /* Locate the storage slot of the n-th flattened call argument.  The walk
  * mirrors collect_call_args (left-to-right over the cons list). */
 struct ast **find_arg_slot(struct ast **slot, std::size_t &remaining) {
@@ -1044,7 +1059,22 @@ bool Checker::check_call(struct ast *expr, const TypeNode *expected, Env &env,
             else
                 result = type_builtin(TYPE_NUMBER);
         } else {
-            result = type_builtin(TYPE_NUMBER);
+            /* Narrow to wide: integer operands with a non-negative literal
+             * exponent stay int; a float operand forces float; anything
+             * else (including a possibly negative exponent) is number. */
+            const bool integer_operands =
+                base->kind == TYPE_INT && exponent->kind == TYPE_INT;
+            if (integer_operands) {
+                result = non_negative_int_literal(
+                             args.size() > 1 ? args[1] : nullptr)
+                             ? type_builtin(TYPE_INT)
+                             : type_builtin(TYPE_NUMBER);
+            } else if (base->kind == TYPE_FLOAT ||
+                       exponent->kind == TYPE_FLOAT) {
+                result = type_builtin(TYPE_FLOAT);
+            } else {
+                result = type_builtin(TYPE_NUMBER);
+            }
         }
         return true;
     }
