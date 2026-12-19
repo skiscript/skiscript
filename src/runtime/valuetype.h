@@ -47,6 +47,9 @@ struct function_code : std::enable_shared_from_this<function_code> {
     /* Names of this function's own generic parameters, in declaration
      * order.  Used to bind explicit type arguments at runtime. */
     std::vector<std::string> generic_params;
+    /* Source-level constraints parallel to generic_params (empty string
+     * when unconstrained), kept for runtime checks and diagnostics. */
+    std::vector<std::string> generic_constraints;
     /* Captured binding names, resolved to symbol cells at closure creation. */
     std::vector<std::string> upvalues;
     /* Parallel to `upvalues`: the parent-frame slot to capture, or

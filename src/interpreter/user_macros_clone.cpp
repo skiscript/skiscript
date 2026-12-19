@@ -976,6 +976,8 @@ struct ast *clone_node(const struct ast *node, expansion_state &state,
             copy->type_args_error = source->type_args_error
                                         ? copy_string(source->type_args_error)
                                         : NULL;
+            /* Checker-produced; a clone must not share ownership. */
+            copy->inferred_type_args = NULL;
             copy->fields = (struct struct_init *)clone_node(
                 (const struct ast *)source->fields, state,
                 clone_context::expr);
@@ -994,6 +996,8 @@ struct ast *clone_node(const struct ast *node, expansion_state &state,
             copy->type_args_error = source->type_args_error
                                         ? copy_string(source->type_args_error)
                                         : NULL;
+            /* Checker-produced; a clone must not share ownership. */
+            copy->inferred_type_args = NULL;
             copy->fields = (struct struct_init *)clone_node(
                 (const struct ast *)source->fields, state,
                 clone_context::expr);

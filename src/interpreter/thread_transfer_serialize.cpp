@@ -1824,6 +1824,9 @@ bool write_proto_symbols(writer &out, const ski::bc::Proto &proto,
     out.u32((uint32_t)proto.generic_params.size());
     for (const std::string &name : proto.generic_params)
         out.str(name);
+    out.u32((uint32_t)proto.generic_constraints.size());
+    for (const std::string &constraint : proto.generic_constraints)
+        out.str(constraint);
     out.u32((uint32_t)proto.upvalues.size());
     for (const std::string &name : proto.upvalues)
         out.str(name);
@@ -2431,6 +2434,21 @@ bool read_proto_decl_meta(reader &in,
             return false;
         }
         proto->generic_params.push_back(std::move(name));
+    }
+
+    uint32_t generic_constraint_count = 0;
+    if (!in.count(generic_constraint_count)) {
+        error = in.error;
+        return false;
+    }
+    proto->generic_constraints.reserve(generic_constraint_count);
+    for (uint32_t i = 0; i < generic_constraint_count; ++i) {
+        std::string constraint;
+        if (!in.str(constraint)) {
+            error = in.error;
+            return false;
+        }
+        proto->generic_constraints.push_back(std::move(constraint));
     }
 
     uint32_t upvalue_count = 0;

@@ -518,8 +518,10 @@ struct Proto {
     std::vector<std::vector<DeferCapture>> defer_captures;
 
     std::vector<std::string> param_names;
-    /* Names of the function's own generic parameters (declaration order). */
+    /* Names of the function's own generic parameters (declaration order)
+     * and their source-level constraints. */
     std::vector<std::string> generic_params;
+    std::vector<std::string> generic_constraints;
     /* Parallel static parameter types (compile-time checks only). */
     std::vector<struct type_constraint> param_types;
     /*

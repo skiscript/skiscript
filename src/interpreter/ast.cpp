@@ -1402,6 +1402,8 @@ std::shared_ptr<function_code> get_function_code(struct funcdef *node) {
          param = param->next) {
         if (param->name && *param->name)
             code->generic_params.push_back(param->name);
+        code->generic_constraints.push_back(
+            generic_constraint_text(param->constraint));
     }
     if (node->ret_type) {
         code->ret_type =

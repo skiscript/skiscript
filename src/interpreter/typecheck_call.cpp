@@ -984,14 +984,24 @@ bool Checker::check_call(struct ast *expr, const TypeNode *expected, Env &env,
         direct_pow_builtin == B_pow_numeric) {
         const TypeNode *base = infer(args[0], env);
         const TypeNode *exponent = infer(args[1], env);
+        /* A type variable stands for its declared constraint while the body
+         * is checked; the concrete type argument is validated at the call
+         * site (instantiation). */
+        auto resolve_generic = [&](const TypeNode *type) -> const TypeNode * {
+            if (!type || type->kind != TYPE_VAR)
+                return type;
+            const GenericConstraintMeta *constraint =
+                generic_var_constraint(type->name);
+            return constraint && constraint->type ? constraint->type : type;
+        };
         /* A protocol-typed operand may be a builtin value (fast path) or a
          * user type (method dispatch at runtime), so never rewrite it into a
          * method call.  Validate the other operand against the protocol's
          * parameter and take the protocol's result parameter instead. */
         const TypeNode *base_protocol =
-            protocol_with_method(base, "op_pow");
+            protocol_with_method(resolve_generic(base), "op_pow");
         const TypeNode *exponent_protocol =
-            protocol_with_method(exponent, "op_rpow");
+            protocol_with_method(resolve_generic(exponent), "op_rpow");
         if (base_protocol || exponent_protocol) {
             if (base_protocol) {
                 const TypeNode *rhs = base_protocol->args.empty()
@@ -1068,27 +1078,33 @@ bool Checker::check_call(struct ast *expr, const TypeNode *expected, Env &env,
                             type->kind == TYPE_NUMBER ||
                             type->kind == TYPE_BYTE);
         };
+        const TypeNode *base_value = resolve_generic(base);
+        const TypeNode *exponent_value = resolve_generic(exponent);
         for (std::size_t i = 0; i < 2; ++i) {
-            const TypeNode *arg = i == 0 ? base : exponent;
+            const TypeNode *arg = i == 0 ? base_value : exponent_value;
             if (!number_like(arg)) {
                 char message[256];
                 std::snprintf(message, sizeof(message),
                               "expected number, got %s",
-                              type_display(arg));
+                              type_display(i == 0 ? base : exponent));
                 report_error(args[i]->line, args[i]->column, message);
                 return false;
             }
         }
-        if (base->kind == TYPE_BYTE || exponent->kind == TYPE_BYTE) {
+        if (base_value->kind == TYPE_BYTE ||
+            exponent_value->kind == TYPE_BYTE) {
             const bool integer_like =
-                (base->kind == TYPE_BYTE || base->kind == TYPE_INT) &&
-                (exponent->kind == TYPE_BYTE || exponent->kind == TYPE_INT);
-            if (base->kind == TYPE_BYTE && exponent->kind == TYPE_BYTE)
+                (base_value->kind == TYPE_BYTE ||
+                 base_value->kind == TYPE_INT) &&
+                (exponent_value->kind == TYPE_BYTE ||
+                 exponent_value->kind == TYPE_INT);
+            if (base_value->kind == TYPE_BYTE &&
+                exponent_value->kind == TYPE_BYTE)
                 result = type_builtin(TYPE_BYTE);
             else if (integer_like)
                 result = type_builtin(TYPE_INT);
-            else if (base->kind == TYPE_FLOAT ||
-                     exponent->kind == TYPE_FLOAT)
+            else if (base_value->kind == TYPE_FLOAT ||
+                     exponent_value->kind == TYPE_FLOAT)
                 result = type_builtin(TYPE_FLOAT);
             else
                 result = type_builtin(TYPE_NUMBER);
@@ -1097,14 +1113,15 @@ bool Checker::check_call(struct ast *expr, const TypeNode *expected, Env &env,
              * exponent stay int; a float operand forces float; anything
              * else (including a possibly negative exponent) is number. */
             const bool integer_operands =
-                base->kind == TYPE_INT && exponent->kind == TYPE_INT;
+                base_value->kind == TYPE_INT &&
+                exponent_value->kind == TYPE_INT;
             if (integer_operands) {
                 result = non_negative_int_literal(
                              args.size() > 1 ? args[1] : nullptr)
                              ? type_builtin(TYPE_INT)
                              : type_builtin(TYPE_NUMBER);
-            } else if (base->kind == TYPE_FLOAT ||
-                       exponent->kind == TYPE_FLOAT) {
+            } else if (base_value->kind == TYPE_FLOAT ||
+                       exponent_value->kind == TYPE_FLOAT) {
                 result = type_builtin(TYPE_FLOAT);
             } else {
                 result = type_builtin(TYPE_NUMBER);

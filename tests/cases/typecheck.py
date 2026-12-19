@@ -1239,6 +1239,15 @@ def run_cases():
           "f(1);\n",
           stderr="type error: expected Indexable[any, any], got int")
 
+    check("pow resolves a generic type constraint",
+          "func f[T number](x: T): T { return x ** 2; }\n"
+          "std.console.write_line(str(f(3)));\n",
+          stdout_all=["9"])
+
+    check("pow rejects an unconstrained type variable",
+          "func f[T any](x: T): T { return x ** 2; }\n",
+          stderr="type error: expected number, got T")
+
     check("nested function type syntax",
           "import std;\n"
           "struct S { f: ((int) -> int) -> int; }\n"
