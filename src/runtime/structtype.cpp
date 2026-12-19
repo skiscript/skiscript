@@ -138,8 +138,15 @@ std::string resolve_qualified_module(const char *importer,
     return prefix;
 }
 
-resolved_type resolve_named(const char *source, const char *name,
-                            bool require_exported) {
+/* Named-type resolution cache, invalidated by the registry epoch. */
+struct named_resolution_cache {
+    uint64_t epoch = 0;
+    std::unordered_map<std::string, resolved_type> entries;
+};
+thread_local named_resolution_cache tls_named_resolution;
+
+resolved_type resolve_named_uncached(const char *source, const char *name,
+                                    bool require_exported) {
     resolved_type result{NULL, NULL, NULL};
     if (!name) return result;
 
@@ -228,6 +235,32 @@ resolved_type resolve_named(const char *source, const char *name,
         (!require_exported || leit->second->exported)) {
         result.enumeration = leit->second;
     }
+    return result;
+}
+
+/* resolve_named is a pure function of the registry, so answers are cached
+ * for the lifetime of one registry epoch. */
+resolved_type resolve_named(const char *source, const char *name,
+                            bool require_exported) {
+    if (!name)
+        return resolved_type{NULL, NULL, NULL};
+    const uint64_t epoch = protocol_conformance_epoch;
+    if (tls_named_resolution.epoch != epoch) {
+        tls_named_resolution.epoch = epoch;
+        tls_named_resolution.entries.clear();
+    }
+    std::string key(source ? source : "");
+    key.push_back('\x1f');
+    key += name;
+    key.push_back(require_exported ? '1' : '0');
+    auto cached = tls_named_resolution.entries.find(key);
+    if (cached != tls_named_resolution.entries.end())
+        return cached->second;
+    resolved_type result =
+        resolve_named_uncached(source, name, require_exported);
+    /* Bound the cache; the registry epoch clears it on any change. */
+    if (tls_named_resolution.entries.size() < 4096)
+        tls_named_resolution.entries.emplace(std::move(key), result);
     return result;
 }
 
@@ -2348,6 +2381,7 @@ void structtype_register_alias(const char *importer, const char *alias,
     if (!importer || !alias || !target || !*alias || !*target)
         return;
     source_aliases[alias_key(importer, alias)] = target;
+    invalidate_protocol_conformance_cache();
 }
 
 void structtype_register_type_alias(const char *importer, const char *alias,
@@ -2363,6 +2397,7 @@ void structtype_register_type_alias(const char *importer, const char *alias,
     const std::string key = alias_key(importer, alias);
     source_aliases[key] = target;
     type_alias_names[key] = type_name;
+    invalidate_protocol_conformance_cache();
 }
 
 namespace {
@@ -2442,6 +2477,11 @@ bool builtin_protocol_accepts_value(const char *protocol_name,
 
 bool named_type_matches(const char *source, const char *name,
                         const struct value_t *value) {
+    /* Builtin operator protocols are decided by value kind; avoid the
+     * registry lock and name resolution on this hot path. */
+    if (source && name && std::strcmp(source, "std.ops") == 0 &&
+        builtin_protocol_accepts_value(name, value))
+        return true;
     std::lock_guard<std::recursive_mutex> lock(type_registry_mutex);    if (!name || !value)
         return false;
     if (!source)

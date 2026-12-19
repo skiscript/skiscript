@@ -288,20 +288,21 @@ MatchResult match_type(const TypeNode *actual, const TypeNode *expected) {
                     actual->source.c_str(), actual->name.c_str(),
                     expected->source.c_str(), expected->name.c_str()))
                 return MatchResult::Ok;
+            /* Bindings are only consumed for builtin-kind protocols with
+             * explicit arguments; skip filling them otherwise. */
+            const bool want_bindings =
+                expected_lookup.protocol->builtin_kind !=
+                    PROTOCOL_BUILTIN_NONE &&
+                !expected->args.empty();
             std::unordered_map<std::string, struct type_constraint> bindings;
             ProtocolMatch matched = match_protocol(
                 actual, expected_lookup.protocol,
-                expected_lookup.protocol->builtin_kind !=
-                        PROTOCOL_BUILTIN_NONE
-                    ? &bindings
-                    : nullptr);
+                want_bindings ? &bindings : nullptr);
             if (matched == ProtocolMatch::No)
                 return MatchResult::Mismatch;
             if (matched == ProtocolMatch::Unknown)
                 return MatchResult::Unknown;
-            if (expected_lookup.protocol->builtin_kind !=
-                    PROTOCOL_BUILTIN_NONE &&
-                !expected->args.empty()) {
+            if (want_bindings) {
                 if (expected->args.size() !=
                     expected_lookup.protocol->generic_params.size())
                     return MatchResult::Mismatch;
